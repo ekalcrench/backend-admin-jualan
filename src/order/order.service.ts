@@ -350,10 +350,9 @@ export class OrderService {
     );
 
     return {
-      data: orders.map((order) => ({
+      items: orders.map((order) => ({
         id: order.id,
         orderNumber: order.orderNumber,
-        type: order.type,
         customerName: order.customerName,
         totalAmount: order.totalAmount.toNumber(),
         status: order.status,

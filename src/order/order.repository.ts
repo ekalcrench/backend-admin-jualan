@@ -329,7 +329,6 @@ export class OrderRepository {
     return orders.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
-      type: order.type,
       customerName:
         order.customer?.name ??
         nameByReferenceId.get(order.referenceId) ??
