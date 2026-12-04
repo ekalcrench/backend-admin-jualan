@@ -27,6 +27,16 @@ import { ProductByIdRecord } from './types/product-by-id-record-types.js';
 import { OrderRecord } from './types/order-record.types.js';
 import { OrderResponseDto } from './dto/order-response.dto.js';
 import { GetOrderOverviewDto } from './dto/get-order-overview.dto.js';
+import {
+  GetSalesTrendDto,
+  SalesTrendGroupBy,
+} from './dto/get-sales-trend.dto.js';
+import { SalesTrendResponseDto } from './dto/sales-trend-response.dto.js';
+import { GetTopProductsDto } from './dto/get-top-products.dto.js';
+import { TopProductsResponseDto } from './dto/top-products-response.dto.js';
+import { GetRecentOrdersDto } from './dto/get-recent-orders.dto.js';
+import { RecentOrdersResponseDto } from './dto/recent-orders-response.dto.js';
+import { sumModifierPrices } from './order-totals.helper.js';
 import { UserRequestHeader } from '../common/types/user-request-header.types.js';
 import { CreateDeliveryOrderDto } from './dto/create-delivery-order.dto.js';
 import { UpdateDeliveryOrderDto } from './dto/update-delivery-order.dto.js';
@@ -66,8 +76,8 @@ export class OrderService {
         totalAmount: totalAmount.toNumber(),
         totalQuantity: totals._sum.totalQuantity ?? 0,
         totalGrossProfit:
-          totalUnitCost === null
-            ? null
+          totalUnitCost == null
+            ? 0
             : totalAmount.minus(totalUnitCost).toNumber(),
         prevTotalAmount: 0,
         prevTotalQuantity: 0,
@@ -89,16 +99,12 @@ export class OrderService {
     return {
       totalAmount: totalAmount.toNumber(),
       totalQuantity: totals._sum.totalQuantity ?? 0,
-      totalGrossProfit:
-        totalUnitCost === null
-          ? null
-          : totalAmount.minus(totalUnitCost).toNumber(),
+      totalGrossProfit: totalAmount.minus(totalUnitCost).toNumber(),
       prevTotalAmount: previousAmount.toNumber(),
       prevTotalQuantity: previousOverviews._sum.totalQuantity ?? 0,
-      prevTotalGrossProfit:
-        previousTotalUnitCost === null
-          ? null
-          : previousAmount.minus(previousTotalUnitCost).toNumber(),
+      prevTotalGrossProfit: previousAmount
+        .minus(previousTotalUnitCost)
+        .toNumber(),
     };
   }
 
@@ -165,6 +171,194 @@ export class OrderService {
       leastSellItemsAmount: leastSold.amount,
       leastSellItemsName: leastSold.name,
       leastSellItemsLatestSold: leastSold.latestSold.toISOString(),
+    };
+  }
+
+  async getSalesTrend(
+    dto: GetSalesTrendDto,
+    userHeader: UserRequestHeader,
+  ): Promise<SalesTrendResponseDto> {
+    if (
+      dto.startDate &&
+      dto.endDate &&
+      dto.startDate.getTime() > dto.endDate.getTime()
+    ) {
+      throw new BadRequestException(
+        'startDate must be before or equal to endDate',
+      );
+    }
+    if (Boolean(dto.startDate) !== Boolean(dto.endDate)) {
+      throw new BadRequestException(
+        'startDate and endDate must be sent together',
+      );
+    }
+
+    const organizationId = this.requireOrganizationId(userHeader);
+    const groupBy = dto.groupBy ?? SalesTrendGroupBy.DAY;
+    const { startDate, endDate } = this.resolveSalesTrendRange(
+      dto.startDate,
+      dto.endDate,
+    );
+
+    const orders = await this.orderRepository.getSalesTrend(
+      organizationId,
+      startDate,
+      endDate,
+    );
+
+    const buckets = new Map<
+      string,
+      {
+        revenue: Prisma.Decimal;
+        cost: Prisma.Decimal;
+        hasUnknownCosting: boolean;
+      }
+    >();
+
+    let cursor = this.getBucketStart(startDate, groupBy);
+    const lastBucket = this.getBucketStart(endDate, groupBy);
+    while (cursor.getTime() <= lastBucket.getTime()) {
+      buckets.set(this.formatUtcDate(cursor), {
+        revenue: new Prisma.Decimal(0),
+        cost: new Prisma.Decimal(0),
+        hasUnknownCosting: false,
+      });
+      cursor = this.advanceBucket(cursor, groupBy);
+    }
+
+    for (const order of orders) {
+      const bucketKey = this.formatUtcDate(
+        this.getBucketStart(order.createdAt, groupBy),
+      );
+      const bucket = buckets.get(bucketKey);
+      if (!bucket) {
+        continue;
+      }
+
+      bucket.revenue = bucket.revenue.plus(order.totalAmount);
+      for (const item of order.items) {
+        if (item.costingStatus === CostingStatus.UNKNOWN) {
+          bucket.hasUnknownCosting = true;
+        } else if (!bucket.hasUnknownCosting) {
+          bucket.cost = bucket.cost.plus(item.unitCost.mul(item.quantity));
+        }
+      }
+    }
+
+    return {
+      data: [...buckets.entries()].map(([date, bucket]) => ({
+        date,
+        revenue: bucket.revenue.toNumber(),
+        grossProfit: bucket.hasUnknownCosting
+          ? null
+          : bucket.revenue.minus(bucket.cost).toNumber(),
+      })),
+    };
+  }
+
+  async getTopProducts(
+    dto: GetTopProductsDto,
+    userHeader: UserRequestHeader,
+  ): Promise<TopProductsResponseDto> {
+    if (
+      dto.startDate &&
+      dto.endDate &&
+      dto.startDate.getTime() > dto.endDate.getTime()
+    ) {
+      throw new BadRequestException(
+        'startDate must be before or equal to endDate',
+      );
+    }
+
+    const items = await this.orderRepository.getTopProducts(
+      this.requireOrganizationId(userHeader),
+      dto.startDate,
+      dto.endDate,
+    );
+
+    const byProduct = new Map<
+      string,
+      {
+        productId: string;
+        productName: string;
+        totalQuantity: number;
+        totalRevenue: Prisma.Decimal;
+        totalCost: Prisma.Decimal;
+        hasUnknownCosting: boolean;
+      }
+    >();
+
+    for (const item of items) {
+      const unitTotal = item.unitPrice.plus(sumModifierPrices(item.modifiers));
+      const itemRevenue = unitTotal.mul(item.quantity);
+      const current = byProduct.get(item.productId) ?? {
+        productId: item.productId,
+        productName: item.product.name,
+        totalQuantity: 0,
+        totalRevenue: new Prisma.Decimal(0),
+        totalCost: new Prisma.Decimal(0),
+        hasUnknownCosting: false,
+      };
+
+      current.totalQuantity += item.quantity;
+      current.totalRevenue = current.totalRevenue.plus(itemRevenue);
+      if (item.costingStatus === CostingStatus.UNKNOWN) {
+        current.hasUnknownCosting = true;
+      } else if (!current.hasUnknownCosting) {
+        current.totalCost = current.totalCost.plus(
+          item.unitCost.mul(item.quantity),
+        );
+      }
+
+      byProduct.set(item.productId, current);
+    }
+
+    const limit = dto.limit ?? 5;
+    const sorted = [...byProduct.values()]
+      .sort((a, b) => {
+        if (b.totalQuantity !== a.totalQuantity) {
+          return b.totalQuantity - a.totalQuantity;
+        }
+        const revenueDiff = b.totalRevenue.comparedTo(a.totalRevenue);
+        if (revenueDiff !== 0) {
+          return revenueDiff;
+        }
+        return a.productName.localeCompare(b.productName);
+      })
+      .slice(0, limit);
+
+    return {
+      data: sorted.map((product) => ({
+        productId: product.productId,
+        productName: product.productName,
+        totalQuantity: product.totalQuantity,
+        totalRevenue: product.totalRevenue.toNumber(),
+        totalGrossProfit: product.hasUnknownCosting
+          ? null
+          : product.totalRevenue.minus(product.totalCost).toNumber(),
+      })),
+    };
+  }
+
+  async getRecentOrders(
+    dto: GetRecentOrdersDto,
+    userHeader: UserRequestHeader,
+  ): Promise<RecentOrdersResponseDto> {
+    const orders = await this.orderRepository.getRecentOrders(
+      this.requireOrganizationId(userHeader),
+      dto.limit ?? 5,
+    );
+
+    return {
+      data: orders.map((order) => ({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        type: order.type,
+        customerName: order.customerName,
+        totalAmount: order.totalAmount.toNumber(),
+        status: order.status,
+        createdAt: order.createdAt,
+      })),
     };
   }
 
@@ -380,6 +574,56 @@ export class OrderService {
     }
 
     return userHeader.organizationId;
+  }
+
+  private resolveSalesTrendRange(
+    startDate?: Date,
+    endDate?: Date,
+  ): { startDate: Date; endDate: Date } {
+    if (startDate && endDate) {
+      return { startDate, endDate };
+    }
+    const now = new Date();
+    const defaultEnd = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const defaultStart = new Date(defaultEnd);
+    defaultStart.setUTCDate(defaultStart.getUTCDate() - 29);
+    return { startDate: defaultStart, endDate: defaultEnd };
+  }
+
+  private getBucketStart(date: Date, groupBy: SalesTrendGroupBy): Date {
+    const year = date.getUTCFullYear();
+    const month = date.getUTCMonth();
+    const day = date.getUTCDate();
+
+    if (groupBy === SalesTrendGroupBy.MONTH) {
+      return new Date(Date.UTC(year, month, 1));
+    }
+    if (groupBy === SalesTrendGroupBy.WEEK) {
+      const dayOfWeek = date.getUTCDay();
+      const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+      return new Date(Date.UTC(year, month, day + diffToMonday));
+    }
+    return new Date(Date.UTC(year, month, day));
+  }
+
+  private advanceBucket(date: Date, groupBy: SalesTrendGroupBy): Date {
+    const year = date.getUTCFullYear();
+    const month = date.getUTCMonth();
+    const day = date.getUTCDate();
+
+    if (groupBy === SalesTrendGroupBy.MONTH) {
+      return new Date(Date.UTC(year, month + 1, 1));
+    }
+    if (groupBy === SalesTrendGroupBy.WEEK) {
+      return new Date(Date.UTC(year, month, day + 7));
+    }
+    return new Date(Date.UTC(year, month, day + 1));
+  }
+
+  private formatUtcDate(date: Date): string {
+    return date.toISOString().slice(0, 10);
   }
 
   private async ensureProductsBelongToOrganization(

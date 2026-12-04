@@ -1079,3 +1079,186 @@ describe('OrderRepository paginated order filters', () => {
     expect(order.count).toHaveBeenCalledWith({ where: expectedWhere });
   });
 });
+
+describe('OrderRepository dashboard queries', () => {
+  it('treats UNKNOWN costing items as zero in the overview unit cost total', async () => {
+    const prisma = {
+      order: {
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: {
+            totalAmount: new Prisma.Decimal(150000),
+            totalQuantity: 3,
+          },
+        }),
+      },
+      orderItem: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            quantity: 2,
+            unitCost: new Prisma.Decimal(30000),
+            costingStatus: CostingStatus.CALCULATED,
+          },
+          {
+            quantity: 1,
+            unitCost: new Prisma.Decimal(0),
+            costingStatus: CostingStatus.UNKNOWN,
+          },
+        ]),
+      },
+    };
+    const repository = new OrderRepository(
+      prisma as unknown as PrismaService,
+      {} as ProductModifierOrderingService,
+    );
+
+    const [, totalUnitCost] =
+      await repository.getOverviewWithoutDateRange(organizationId);
+
+    expect(totalUnitCost.toNumber()).toBe(60000);
+  });
+
+  it('scopes sales trend to organizationId, PAID orders, and UTC exclusive endDate', async () => {
+    const order = {
+      findMany: jest.fn<() => Promise<never[]>>().mockResolvedValue([]),
+    };
+    const repository = new OrderRepository(
+      { order } as unknown as PrismaService,
+      {} as ProductModifierOrderingService,
+    );
+
+    const startDate = new Date('2026-12-01T00:00:00.000Z');
+    const endDate = new Date('2026-12-03T00:00:00.000Z');
+    await repository.getSalesTrend(organizationId, startDate, endDate);
+
+    expect(order.findMany).toHaveBeenCalledWith({
+      where: {
+        organizationId,
+        status: OrderStatus.PAID,
+        createdAt: {
+          gte: startDate,
+          lt: new Date('2026-12-04T00:00:00.000Z'),
+        },
+      },
+      select: {
+        createdAt: true,
+        totalAmount: true,
+        items: {
+          select: {
+            quantity: true,
+            unitCost: true,
+            costingStatus: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  });
+
+  it('scopes top products to organizationId and PAID orders', async () => {
+    const orderItem = {
+      findMany: jest.fn<() => Promise<never[]>>().mockResolvedValue([]),
+    };
+    const repository = new OrderRepository(
+      { orderItem } as unknown as PrismaService,
+      {} as ProductModifierOrderingService,
+    );
+
+    const startDate = new Date('2026-12-01T00:00:00.000Z');
+    const endDate = new Date('2026-12-31T00:00:00.000Z');
+    await repository.getTopProducts(organizationId, startDate, endDate);
+
+    expect(orderItem.findMany).toHaveBeenCalledWith({
+      where: {
+        order: {
+          is: {
+            organizationId,
+            status: OrderStatus.PAID,
+            createdAt: {
+              gte: startDate,
+              lt: new Date('2027-01-01T00:00:00.000Z'),
+            },
+          },
+        },
+      },
+      select: {
+        productId: true,
+        quantity: true,
+        unitPrice: true,
+        unitCost: true,
+        costingStatus: true,
+        product: { select: { name: true } },
+        modifiers: { select: { unitPrice: true } },
+      },
+    });
+  });
+
+  it('fetches recent orders scoped by organizationId without exposing PII fields', async () => {
+    const order = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'order-1',
+          orderNumber: 'INV-001',
+          type: OrderType.TAKEAWAY,
+          referenceId,
+          totalAmount: new Prisma.Decimal(50000),
+          status: OrderStatus.PAID,
+          createdAt,
+          customer: null,
+        },
+        {
+          id: 'order-2',
+          orderNumber: 'INV-002',
+          type: OrderType.DINE_IN,
+          referenceId: 'ref-2',
+          totalAmount: new Prisma.Decimal(75000),
+          status: OrderStatus.UNPAID,
+          createdAt,
+          customer: { name: 'Andi' },
+        },
+      ]),
+    };
+    const takeawayOrder = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ id: referenceId, name: 'Budi' }]),
+    };
+    const repository = new OrderRepository(
+      { order, takeawayOrder } as unknown as PrismaService,
+      {} as ProductModifierOrderingService,
+    );
+
+    const result = await repository.getRecentOrders(organizationId, 5);
+
+    expect(order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { organizationId },
+        take: 5,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    );
+    expect(takeawayOrder.findMany).toHaveBeenCalledWith({
+      where: { id: { in: [referenceId] } },
+      select: { id: true, name: true },
+    });
+    expect(result).toEqual([
+      {
+        id: 'order-1',
+        orderNumber: 'INV-001',
+        type: OrderType.TAKEAWAY,
+        customerName: 'Budi',
+        totalAmount: new Prisma.Decimal(50000),
+        status: OrderStatus.PAID,
+        createdAt,
+      },
+      {
+        id: 'order-2',
+        orderNumber: 'INV-002',
+        type: OrderType.DINE_IN,
+        customerName: 'Andi',
+        totalAmount: new Prisma.Decimal(75000),
+        status: OrderStatus.UNPAID,
+        createdAt,
+      },
+    ]);
+  });
+});

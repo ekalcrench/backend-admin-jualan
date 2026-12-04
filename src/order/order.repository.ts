@@ -189,19 +189,155 @@ export class OrderRepository {
 
   private async getTotalUnitCost(
     where: Prisma.OrderWhereInput,
-  ): Promise<Prisma.Decimal | null> {
+  ): Promise<Prisma.Decimal> {
     const items = await this.prisma.orderItem.findMany({
       where: { order: { is: { ...where, status: OrderStatus.PAID } } },
       select: { quantity: true, unitCost: true, costingStatus: true },
     });
-    if (items.some((item) => item.costingStatus === CostingStatus.UNKNOWN)) {
-      return null;
-    }
 
     return items.reduce(
-      (total, item) => total.plus(item.unitCost.mul(item.quantity)),
+      (total, item) =>
+        item.costingStatus === CostingStatus.UNKNOWN
+          ? total
+          : total.plus(item.unitCost.mul(item.quantity)),
       new Prisma.Decimal(0),
     );
+  }
+
+  getSalesTrend(organizationId: string, startDate: Date, endDate: Date) {
+    const endDateExclusive = new Date(endDate);
+    endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+
+    return this.prisma.order.findMany({
+      where: {
+        organizationId,
+        status: OrderStatus.PAID,
+        createdAt: { gte: startDate, lt: endDateExclusive },
+      },
+      select: {
+        createdAt: true,
+        totalAmount: true,
+        items: {
+          select: {
+            quantity: true,
+            unitCost: true,
+            costingStatus: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  getTopProducts(organizationId: string, startDate?: Date, endDate?: Date) {
+    const createdAt: { gte?: Date; lt?: Date } = {};
+    if (startDate) {
+      createdAt.gte = startDate;
+    }
+    if (endDate) {
+      const endDateExclusive = new Date(endDate);
+      endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+      createdAt.lt = endDateExclusive;
+    }
+
+    return this.prisma.orderItem.findMany({
+      where: {
+        order: {
+          is: {
+            organizationId,
+            status: OrderStatus.PAID,
+            ...(startDate || endDate ? { createdAt } : {}),
+          },
+        },
+      },
+      select: {
+        productId: true,
+        quantity: true,
+        unitPrice: true,
+        unitCost: true,
+        costingStatus: true,
+        product: { select: { name: true } },
+        modifiers: { select: { unitPrice: true } },
+      },
+    });
+  }
+
+  async getRecentOrders(organizationId: string, limit: number) {
+    const orders = await this.prisma.order.findMany({
+      where: { organizationId },
+      take: limit,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        orderNumber: true,
+        type: true,
+        referenceId: true,
+        totalAmount: true,
+        status: true,
+        createdAt: true,
+        customer: { select: { name: true } },
+      },
+    });
+
+    if (!orders.length) {
+      return [];
+    }
+
+    const deliveryIds = orders
+      .filter(
+        (order) => !order.customer?.name && order.type === OrderType.DELIVERY,
+      )
+      .map((order) => order.referenceId);
+    const takeawayIds = orders
+      .filter(
+        (order) => !order.customer?.name && order.type === OrderType.TAKEAWAY,
+      )
+      .map((order) => order.referenceId);
+    const dineInIds = orders
+      .filter(
+        (order) => !order.customer?.name && order.type === OrderType.DINE_IN,
+      )
+      .map((order) => order.referenceId);
+
+    const [deliveryNames, takeawayNames, dineInNames] = await Promise.all([
+      deliveryIds.length
+        ? this.prisma.deliveryOrder.findMany({
+            where: { id: { in: deliveryIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      takeawayIds.length
+        ? this.prisma.takeawayOrder.findMany({
+            where: { id: { in: takeawayIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      dineInIds.length
+        ? this.prisma.dineInOrder.findMany({
+            where: { id: { in: dineInIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const nameByReferenceId = new Map<string, string | null>([
+      ...deliveryNames.map((item) => [item.id, item.name] as const),
+      ...takeawayNames.map((item) => [item.id, item.name] as const),
+      ...dineInNames.map((item) => [item.id, item.name] as const),
+    ]);
+
+    return orders.map((order) => ({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      type: order.type,
+      customerName:
+        order.customer?.name ??
+        nameByReferenceId.get(order.referenceId) ??
+        null,
+      totalAmount: order.totalAmount,
+      status: order.status,
+      createdAt: order.createdAt,
+    }));
   }
 
   async findByPages(data: OrderFindByPagesParams) {

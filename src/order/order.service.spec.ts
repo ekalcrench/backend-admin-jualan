@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -12,6 +13,7 @@ import {
 import { OrderType } from '../../prisma/generated/prisma/enums.js';
 import type { UserRequestHeader } from '../common/types/user-request-header.types.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
+import { SalesTrendGroupBy } from './dto/get-sales-trend.dto.js';
 import { UpdateOrderDto } from './dto/update-order.dto.js';
 import {
   InsufficientManualProductStockError,
@@ -139,6 +141,9 @@ const createRepository = (): MockRepository => ({
   getOverviewItems: jest.fn(),
   getOverviewWithoutDateRange: jest.fn(),
   getOverviewWithDateRange: jest.fn(),
+  getSalesTrend: jest.fn(),
+  getTopProducts: jest.fn(),
+  getRecentOrders: jest.fn(),
 });
 
 const createDto = (): CreateOrderDto => ({
@@ -386,5 +391,287 @@ describe('OrderService modifier integration', () => {
         dineInOrder: undefined,
       },
     );
+  });
+});
+
+describe('OrderService dashboard analytics', () => {
+  let repository: MockRepository;
+  let service: OrderService;
+
+  beforeEach(() => {
+    repository = createRepository();
+    service = new OrderService(repository as unknown as OrderRepository);
+  });
+
+  it('returns zero for overview gross profit fields when costing or totals are unavailable', async () => {
+    repository.getOverviewWithoutDateRange.mockResolvedValue([
+      {
+        _sum: {
+          totalAmount: null,
+          totalQuantity: null,
+        },
+      },
+      null,
+    ]);
+
+    await expect(service.getOverview({}, user)).resolves.toEqual({
+      totalAmount: 0,
+      totalQuantity: 0,
+      totalGrossProfit: 0,
+      prevTotalAmount: 0,
+      prevTotalQuantity: 0,
+      prevTotalGrossProfit: 0,
+    });
+
+    repository.getOverviewWithDateRange.mockResolvedValue([
+      { _sum: { totalAmount: null, totalQuantity: null } },
+      { _sum: { totalAmount: null, totalQuantity: null } },
+      null,
+      null,
+    ]);
+
+    await expect(
+      service.getOverview(
+        {
+          startDate: new Date('2026-12-01T00:00:00.000Z'),
+          endDate: new Date('2026-12-03T00:00:00.000Z'),
+        },
+        user,
+      ),
+    ).resolves.toEqual({
+      totalAmount: 0,
+      totalQuantity: 0,
+      totalGrossProfit: 0,
+      prevTotalAmount: 0,
+      prevTotalQuantity: 0,
+      prevTotalGrossProfit: 0,
+    });
+  });
+
+  it('returns daily sales trend with zero-filled missing buckets and null grossProfit on incomplete costing', async () => {
+    repository.getSalesTrend.mockResolvedValue([
+      {
+        createdAt: new Date('2026-12-01T08:00:00.000Z'),
+        totalAmount: new Prisma.Decimal(150000),
+        items: [
+          {
+            quantity: 2,
+            unitCost: new Prisma.Decimal(30000),
+            costingStatus: CostingStatus.CALCULATED,
+          },
+        ],
+      },
+      {
+        createdAt: new Date('2026-12-03T10:00:00.000Z'),
+        totalAmount: new Prisma.Decimal(100000),
+        items: [
+          {
+            quantity: 1,
+            unitCost: new Prisma.Decimal(0),
+            costingStatus: CostingStatus.UNKNOWN,
+          },
+        ],
+      },
+    ]);
+
+    const result = await service.getSalesTrend(
+      {
+        startDate: new Date('2026-12-01T00:00:00.000Z'),
+        endDate: new Date('2026-12-03T00:00:00.000Z'),
+        groupBy: SalesTrendGroupBy.DAY,
+      },
+      user,
+    );
+
+    expect(repository.getSalesTrend).toHaveBeenCalledWith(
+      organizationId,
+      new Date('2026-12-01T00:00:00.000Z'),
+      new Date('2026-12-03T00:00:00.000Z'),
+    );
+    expect(result).toEqual({
+      data: [
+        { date: '2026-12-01', revenue: 150000, grossProfit: 90000 },
+        { date: '2026-12-02', revenue: 0, grossProfit: 0 },
+        { date: '2026-12-03', revenue: 100000, grossProfit: null },
+      ],
+    });
+  });
+
+  it('groups sales trend by week and month', async () => {
+    repository.getSalesTrend.mockResolvedValue([
+      {
+        createdAt: new Date('2026-12-02T12:00:00.000Z'),
+        totalAmount: new Prisma.Decimal(200000),
+        items: [
+          {
+            quantity: 2,
+            unitCost: new Prisma.Decimal(50000),
+            costingStatus: CostingStatus.CALCULATED,
+          },
+        ],
+      },
+    ]);
+
+    const weekly = await service.getSalesTrend(
+      {
+        startDate: new Date('2026-12-01T00:00:00.000Z'),
+        endDate: new Date('2026-12-10T00:00:00.000Z'),
+        groupBy: SalesTrendGroupBy.WEEK,
+      },
+      user,
+    );
+
+    expect(weekly.data).toEqual([
+      { date: '2026-11-30', revenue: 200000, grossProfit: 100000 },
+      { date: '2026-12-07', revenue: 0, grossProfit: 0 },
+    ]);
+
+    const monthly = await service.getSalesTrend(
+      {
+        startDate: new Date('2026-11-15T00:00:00.000Z'),
+        endDate: new Date('2026-12-15T00:00:00.000Z'),
+        groupBy: SalesTrendGroupBy.MONTH,
+      },
+      user,
+    );
+
+    expect(monthly.data).toEqual([
+      { date: '2026-11-01', revenue: 0, grossProfit: 0 },
+      { date: '2026-12-01', revenue: 200000, grossProfit: 100000 },
+    ]);
+  });
+
+  it('rejects invalid date ranges for sales trend', async () => {
+    await expect(
+      service.getSalesTrend(
+        {
+          startDate: new Date('2026-12-05T00:00:00.000Z'),
+          endDate: new Date('2026-12-01T00:00:00.000Z'),
+          groupBy: SalesTrendGroupBy.DAY,
+        },
+        user,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.getSalesTrend(
+        {
+          startDate: new Date('2026-12-01T00:00:00.000Z'),
+          groupBy: SalesTrendGroupBy.DAY,
+        },
+        user,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('requires organizationId for dashboard endpoints', async () => {
+    const userWithoutOrg = { ...user, organizationId: '' };
+
+    await expect(
+      service.getRecentOrders({ limit: 5 }, userWithoutOrg),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('aggregates top selling products with modifier revenue and costing status', async () => {
+    repository.getTopProducts.mockResolvedValue([
+      {
+        productId: 'prod-1',
+        quantity: 2,
+        unitPrice: new Prisma.Decimal(20000),
+        unitCost: new Prisma.Decimal(10000),
+        costingStatus: CostingStatus.CALCULATED,
+        product: { name: 'Soto Padang' },
+        modifiers: [{ unitPrice: new Prisma.Decimal(5000) }],
+      },
+      {
+        productId: 'prod-1',
+        quantity: 3,
+        unitPrice: new Prisma.Decimal(20000),
+        unitCost: new Prisma.Decimal(10000),
+        costingStatus: CostingStatus.CALCULATED,
+        product: { name: 'Soto Padang' },
+        modifiers: [],
+      },
+      {
+        productId: 'prod-2',
+        quantity: 1,
+        unitPrice: new Prisma.Decimal(15000),
+        unitCost: new Prisma.Decimal(0),
+        costingStatus: CostingStatus.UNKNOWN,
+        product: { name: 'Es Teh' },
+        modifiers: [],
+      },
+    ]);
+
+    const result = await service.getTopProducts(
+      {
+        startDate: new Date('2026-12-01T00:00:00.000Z'),
+        endDate: new Date('2026-12-31T00:00:00.000Z'),
+        limit: 5,
+      },
+      user,
+    );
+
+    expect(result).toEqual({
+      data: [
+        {
+          productId: 'prod-1',
+          productName: 'Soto Padang',
+          totalQuantity: 5,
+          totalRevenue: 110000,
+          totalGrossProfit: 60000,
+        },
+        {
+          productId: 'prod-2',
+          productName: 'Es Teh',
+          totalQuantity: 1,
+          totalRevenue: 15000,
+          totalGrossProfit: null,
+        },
+      ],
+    });
+  });
+
+  it('returns empty top products and recent orders for empty datasets', async () => {
+    repository.getTopProducts.mockResolvedValue([]);
+    repository.getRecentOrders.mockResolvedValue([]);
+
+    await expect(service.getTopProducts({ limit: 5 }, user)).resolves.toEqual({
+      data: [],
+    });
+    await expect(service.getRecentOrders({ limit: 5 }, user)).resolves.toEqual({
+      data: [],
+    });
+  });
+
+  it('returns recent orders formatted with numeric totalAmount', async () => {
+    repository.getRecentOrders.mockResolvedValue([
+      {
+        id: 'order-1',
+        orderNumber: 'INV-100',
+        type: OrderType.TAKEAWAY,
+        customerName: 'Budi',
+        totalAmount: new Prisma.Decimal(55000),
+        status: OrderStatus.PAID,
+        createdAt,
+      },
+    ]);
+
+    const result = await service.getRecentOrders({ limit: 5 }, user);
+
+    expect(repository.getRecentOrders).toHaveBeenCalledWith(organizationId, 5);
+    expect(result).toEqual({
+      data: [
+        {
+          id: 'order-1',
+          orderNumber: 'INV-100',
+          type: OrderType.TAKEAWAY,
+          customerName: 'Budi',
+          totalAmount: 55000,
+          status: OrderStatus.PAID,
+          createdAt,
+        },
+      ],
+    });
   });
 });

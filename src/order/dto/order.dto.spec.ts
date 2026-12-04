@@ -6,6 +6,9 @@ import {
 } from '../../../prisma/generated/prisma/enums.js';
 import { CreateOrderItemDto } from './create-order-item.dto.js';
 import { GetOrderByPagesDto } from './get-order-by-pages.dto.js';
+import { GetRecentOrdersDto } from './get-recent-orders.dto.js';
+import { GetSalesTrendDto, SalesTrendGroupBy } from './get-sales-trend.dto.js';
+import { GetTopProductsDto } from './get-top-products.dto.js';
 import { UpdateOrderItemDto } from './update-order-item.dto.js';
 
 const productId = '11111111-1111-4111-8111-111111111111';
@@ -97,6 +100,46 @@ describe('GetOrderByPagesDto validation', () => {
 
     expect(errors.map((error) => error.property)).toEqual(
       expect.arrayContaining(['status', 'type']),
+    );
+  });
+});
+
+describe('Dashboard order query DTO validation', () => {
+  it('accepts valid sales trend params and rejects invalid groupBy', async () => {
+    const validErrors = await validatePayload(GetSalesTrendDto, {
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      groupBy: SalesTrendGroupBy.WEEK,
+    });
+    expect(validErrors).toHaveLength(0);
+
+    const invalidErrors = await validatePayload(GetSalesTrendDto, {
+      groupBy: 'year',
+    });
+    expect(invalidErrors.map((error) => error.property)).toContain('groupBy');
+  });
+
+  it('validates top products and recent orders limit bounds', async () => {
+    const validTopErrors = await validatePayload(GetTopProductsDto, {
+      limit: 10,
+    });
+    expect(validTopErrors).toHaveLength(0);
+
+    const invalidTopErrors = await validatePayload(GetTopProductsDto, {
+      limit: 0,
+    });
+    expect(invalidTopErrors.map((error) => error.property)).toContain('limit');
+
+    const validRecentErrors = await validatePayload(GetRecentOrdersDto, {
+      limit: 5,
+    });
+    expect(validRecentErrors).toHaveLength(0);
+
+    const invalidRecentErrors = await validatePayload(GetRecentOrdersDto, {
+      limit: 51,
+    });
+    expect(invalidRecentErrors.map((error) => error.property)).toContain(
+      'limit',
     );
   });
 });
