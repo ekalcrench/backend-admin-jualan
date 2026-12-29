@@ -21,7 +21,3 @@ export class RecentOrderItemResponseDto {
   createdAt!: Date;
 }
 
-export class RecentOrdersResponseDto {
-  @ApiProperty({ type: [RecentOrderItemResponseDto] })
-  items!: RecentOrderItemResponseDto[];
-}

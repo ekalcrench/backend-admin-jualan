@@ -30,9 +30,9 @@ import { GetOrderOverviewDto } from './dto/get-order-overview.dto.js';
 import { GetSalesTrendDto } from './dto/get-sales-trend.dto.js';
 import { SalesTrendResponseDto } from './dto/sales-trend-response.dto.js';
 import { GetTopProductsDto } from './dto/get-top-products.dto.js';
-import { TopProductsResponseDto } from './dto/top-products-response.dto.js';
+import { TopProductItemResponseDto } from './dto/top-products-response.dto.js';
 import { GetRecentOrdersDto } from './dto/get-recent-orders.dto.js';
-import { RecentOrdersResponseDto } from './dto/recent-orders-response.dto.js';
+import { RecentOrderItemResponseDto } from './dto/recent-orders-response.dto.js';
 import { sumModifierPrices } from './order-totals.helper.js';
 import { UserRequestHeader } from '../common/types/user-request-header.types.js';
 import { CreateDeliveryOrderDto } from './dto/create-delivery-order.dto.js';
@@ -269,7 +269,7 @@ export class OrderService {
   async getTopProducts(
     dto: GetTopProductsDto,
     userHeader: UserRequestHeader,
-  ): Promise<TopProductsResponseDto> {
+  ): Promise<TopProductItemResponseDto[]> {
     if (
       dto.startDate &&
       dto.endDate &&
@@ -337,38 +337,34 @@ export class OrderService {
       })
       .slice(0, limit);
 
-    return {
-      data: sorted.map((product) => ({
-        productId: product.productId,
-        productName: product.productName,
-        totalQuantity: product.totalQuantity,
-        totalRevenue: product.totalRevenue.toNumber(),
-        totalGrossProfit: product.hasUnknownCosting
-          ? null
-          : product.totalRevenue.minus(product.totalCost).toNumber(),
-      })),
-    };
+    return sorted.map((product) => ({
+      productId: product.productId,
+      productName: product.productName,
+      totalQuantity: product.totalQuantity,
+      totalRevenue: product.totalRevenue.toNumber(),
+      totalGrossProfit: product.hasUnknownCosting
+        ? null
+        : product.totalRevenue.minus(product.totalCost).toNumber(),
+    }));
   }
 
   async getRecentOrders(
     dto: GetRecentOrdersDto,
     userHeader: UserRequestHeader,
-  ): Promise<RecentOrdersResponseDto> {
+  ): Promise<RecentOrderItemResponseDto[]> {
     const orders = await this.orderRepository.getRecentOrders(
       this.requireOrganizationId(userHeader),
       dto.limit ?? 5,
     );
 
-    return {
-      items: orders.map((order) => ({
-        id: order.id,
-        orderNumber: order.orderNumber,
-        customerName: order.customerName,
-        totalAmount: order.totalAmount.toNumber(),
-        status: order.status,
-        createdAt: order.createdAt,
-      })),
-    };
+    return orders.map((order) => ({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      totalAmount: order.totalAmount.toNumber(),
+      status: order.status,
+      createdAt: order.createdAt,
+    }));
   }
 
   async findByPages(dto: GetOrderByPagesDto, userHeader: UserRequestHeader) {

@@ -16,8 +16,3 @@ export class TopProductItemResponseDto {
   @ApiProperty({ nullable: true, example: 420000 })
   totalGrossProfit!: number | null;
 }
-
-export class TopProductsResponseDto {
-  @ApiProperty({ type: [TopProductItemResponseDto] })
-  data!: TopProductItemResponseDto[];
-}

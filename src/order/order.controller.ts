@@ -30,9 +30,9 @@ import { OrderOverviewItemsResponseDto } from './dto/order-overview-items-respon
 import { GetSalesTrendDto } from './dto/get-sales-trend.dto.js';
 import { SalesTrendResponseDto } from './dto/sales-trend-response.dto.js';
 import { GetTopProductsDto } from './dto/get-top-products.dto.js';
-import { TopProductsResponseDto } from './dto/top-products-response.dto.js';
+import { TopProductItemResponseDto } from './dto/top-products-response.dto.js';
 import { GetRecentOrdersDto } from './dto/get-recent-orders.dto.js';
-import { RecentOrdersResponseDto } from './dto/recent-orders-response.dto.js';
+import { RecentOrderItemResponseDto } from './dto/recent-orders-response.dto.js';
 import { UpdateOrderDto } from './dto/update-order.dto.js';
 import { OrderService } from './order.service.js';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request.types.js';
@@ -96,7 +96,7 @@ export class OrderController {
   @Get('top-products')
   @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
   @ApiOperation({ summary: 'Retrieve top selling products in a period' })
-  @ApiOkResponse({ type: TopProductsResponseDto })
+  @ApiOkResponse({ type: [TopProductItemResponseDto] })
   @ApiBadRequestResponse({ description: 'Invalid date range' })
   getTopProducts(
     @Query() query: GetTopProductsDto,
@@ -108,7 +108,7 @@ export class OrderController {
   @Get('recent')
   @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
   @ApiOperation({ summary: 'Retrieve recent orders for the dashboard' })
-  @ApiOkResponse({ type: RecentOrdersResponseDto })
+  @ApiOkResponse({ type: [RecentOrderItemResponseDto] })
   getRecentOrders(
     @Query() query: GetRecentOrdersDto,
     @Req() request: AuthenticatedRequest,

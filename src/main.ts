@@ -8,6 +8,12 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { json, urlencoded } from 'express';
 import { MAX_LOGO_BASE64_SIZE } from './common/constants/organization.constants.js';
 
+import cluster from 'node:cluster';
+import { availableParallelism } from 'node:os';
+
+const numWorkers =
+  Number(process.env.WEB_CONCURRENCY) || availableParallelism();
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
@@ -62,3 +68,26 @@ async function bootstrap() {
 }
 
 void bootstrap();
+
+// if (cluster.isPrimary) {
+//   console.log(`Primary process ${process.pid}`);
+
+//   console.log(`Starting ${numWorkers} workers`);
+
+//   for (let i = 0; i < numWorkers; i++) {
+//     cluster.fork();
+//   }
+
+//   // Restart worker jika mengalami crash
+//   cluster.on('exit', (worker, code, signal) => {
+//     console.error(
+//       `Worker ${worker.process.pid} exited. Code: ${code}, Signal: ${signal}`,
+//     );
+
+//     if (!worker.exitedAfterDisconnect) {
+//       cluster.fork();
+//     }
+//   });
+// } else {
+//   void bootstrap();
+// }
