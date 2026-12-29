@@ -1,12 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDate, IsEnum, IsOptional } from 'class-validator';
-
-export enum SalesTrendGroupBy {
-  DAY = 'day',
-  WEEK = 'week',
-  MONTH = 'month',
-}
+import { IsDate, IsOptional } from 'class-validator';
 
 export class GetSalesTrendDto {
   @ApiPropertyOptional({
@@ -28,13 +22,4 @@ export class GetSalesTrendDto {
   @IsDate()
   @IsOptional()
   endDate?: Date;
-
-  @ApiPropertyOptional({
-    enum: SalesTrendGroupBy,
-    default: SalesTrendGroupBy.DAY,
-    example: SalesTrendGroupBy.DAY,
-  })
-  @IsEnum(SalesTrendGroupBy)
-  @IsOptional()
-  groupBy: SalesTrendGroupBy = SalesTrendGroupBy.DAY;
 }

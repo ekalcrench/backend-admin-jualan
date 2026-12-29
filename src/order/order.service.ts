@@ -27,10 +27,7 @@ import { ProductByIdRecord } from './types/product-by-id-record-types.js';
 import { OrderRecord } from './types/order-record.types.js';
 import { OrderResponseDto } from './dto/order-response.dto.js';
 import { GetOrderOverviewDto } from './dto/get-order-overview.dto.js';
-import {
-  GetSalesTrendDto,
-  SalesTrendGroupBy,
-} from './dto/get-sales-trend.dto.js';
+import { GetSalesTrendDto } from './dto/get-sales-trend.dto.js';
 import { SalesTrendResponseDto } from './dto/sales-trend-response.dto.js';
 import { GetTopProductsDto } from './dto/get-top-products.dto.js';
 import { TopProductsResponseDto } from './dto/top-products-response.dto.js';
@@ -45,6 +42,7 @@ import { CreateDineInOrderDto } from './dto/create-dine-in-order.dto.js';
 import { UpdateDineInOrderDto } from './dto/update-dine-in-order.dto.js';
 import { UpdateTakeawayOrderDto } from './dto/update-takeaway-order.dto.js';
 import { OrderModifierValidationError } from '../product-modifier/errors/order-modifier-validation.error.js';
+import { SalesTrendTypeEnum } from './enum/sales-trend-type.enum.js';
 
 @Injectable()
 export class OrderService {
@@ -67,41 +65,45 @@ export class OrderService {
     }
 
     if (!dto.startDate || !dto.endDate) {
-      const [totals, totalUnitCost] =
+      const [orders, totalUnitCost] =
         await this.orderRepository.getOverviewWithoutDateRange(
           this.requireOrganizationId(userHeader),
         );
-      const totalAmount = totals._sum.totalAmount ?? new Prisma.Decimal(0);
+      const totalAmount = orders._sum.totalAmount ?? new Prisma.Decimal(0);
       return {
+        totalOrder: orders._count._all,
         totalAmount: totalAmount.toNumber(),
-        totalQuantity: totals._sum.totalQuantity ?? 0,
+        totalQuantity: orders._sum.totalQuantity ?? 0,
         totalGrossProfit:
           totalUnitCost == null
             ? 0
             : totalAmount.minus(totalUnitCost).toNumber(),
+        prevTotalOrder: 0,
         prevTotalAmount: 0,
         prevTotalQuantity: 0,
         prevTotalGrossProfit: 0,
       };
     }
 
-    const [totals, previousOverviews, totalUnitCost, previousTotalUnitCost] =
+    const [orders, previousOrders, totalUnitCost, previousTotalUnitCost] =
       await this.orderRepository.getOverviewWithDateRange(
         this.requireOrganizationId(userHeader),
         dto.startDate,
         dto.endDate,
       );
 
-    const totalAmount = totals._sum.totalAmount ?? new Prisma.Decimal(0);
+    const totalAmount = orders._sum.totalAmount ?? new Prisma.Decimal(0);
     const previousAmount =
-      previousOverviews._sum.totalAmount ?? new Prisma.Decimal(0);
+      previousOrders._sum.totalAmount ?? new Prisma.Decimal(0);
 
     return {
+      totalOrder: orders._count._all,
       totalAmount: totalAmount.toNumber(),
-      totalQuantity: totals._sum.totalQuantity ?? 0,
+      totalQuantity: orders._sum.totalQuantity ?? 0,
       totalGrossProfit: totalAmount.minus(totalUnitCost).toNumber(),
+      prevTotalOrder: previousOrders._count._all,
       prevTotalAmount: previousAmount.toNumber(),
-      prevTotalQuantity: previousOverviews._sum.totalQuantity ?? 0,
+      prevTotalQuantity: previousOrders._sum.totalQuantity ?? 0,
       prevTotalGrossProfit: previousAmount
         .minus(previousTotalUnitCost)
         .toNumber(),
@@ -194,11 +196,11 @@ export class OrderService {
     }
 
     const organizationId = this.requireOrganizationId(userHeader);
-    const groupBy = dto.groupBy ?? SalesTrendGroupBy.DAY;
     const { startDate, endDate } = this.resolveSalesTrendRange(
       dto.startDate,
       dto.endDate,
     );
+    const interval = this.getSalesTrendInterval(startDate, endDate);
 
     const orders = await this.orderRepository.getSalesTrend(
       organizationId,
@@ -211,24 +213,35 @@ export class OrderService {
       {
         revenue: Prisma.Decimal;
         cost: Prisma.Decimal;
-        hasUnknownCosting: boolean;
       }
     >();
 
-    let cursor = this.getBucketStart(startDate, groupBy);
-    const lastBucket = this.getBucketStart(endDate, groupBy);
+    const firstBucketDate = startDate ?? orders[0]?.createdAt ?? endDate;
+    let cursor = this.getBucketStart(firstBucketDate, interval);
+    const lastBucketDate =
+      interval === SalesTrendTypeEnum.HOUR
+        ? new Date(
+            Date.UTC(
+              endDate.getUTCFullYear(),
+              endDate.getUTCMonth(),
+              endDate.getUTCDate(),
+              23,
+            ),
+          )
+        : endDate;
+    const lastBucket = this.getBucketStart(lastBucketDate, interval);
     while (cursor.getTime() <= lastBucket.getTime()) {
-      buckets.set(this.formatUtcDate(cursor), {
+      buckets.set(this.formatBucketDate(cursor, interval), {
         revenue: new Prisma.Decimal(0),
         cost: new Prisma.Decimal(0),
-        hasUnknownCosting: false,
       });
-      cursor = this.advanceBucket(cursor, groupBy);
+      cursor = this.advanceBucket(cursor, interval);
     }
 
     for (const order of orders) {
-      const bucketKey = this.formatUtcDate(
-        this.getBucketStart(order.createdAt, groupBy),
+      const bucketKey = this.formatBucketDate(
+        this.getBucketStart(order.createdAt, interval),
+        interval,
       );
       const bucket = buckets.get(bucketKey);
       if (!bucket) {
@@ -237,21 +250,18 @@ export class OrderService {
 
       bucket.revenue = bucket.revenue.plus(order.totalAmount);
       for (const item of order.items) {
-        if (item.costingStatus === CostingStatus.UNKNOWN) {
-          bucket.hasUnknownCosting = true;
-        } else if (!bucket.hasUnknownCosting) {
+        if (item.costingStatus !== CostingStatus.UNKNOWN) {
           bucket.cost = bucket.cost.plus(item.unitCost.mul(item.quantity));
         }
       }
     }
 
     return {
-      data: [...buckets.entries()].map(([date, bucket]) => ({
+      type: interval,
+      items: [...buckets.entries()].map(([date, bucket]) => ({
         date,
         revenue: bucket.revenue.toNumber(),
-        grossProfit: bucket.hasUnknownCosting
-          ? null
-          : bucket.revenue.minus(bucket.cost).toNumber(),
+        grossProfit: bucket.revenue.minus(bucket.cost).toNumber(),
       })),
     };
   }
@@ -578,7 +588,7 @@ export class OrderService {
   private resolveSalesTrendRange(
     startDate?: Date,
     endDate?: Date,
-  ): { startDate: Date; endDate: Date } {
+  ): { startDate?: Date; endDate: Date } {
     if (startDate && endDate) {
       return { startDate, endDate };
     }
@@ -586,39 +596,82 @@ export class OrderService {
     const defaultEnd = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
-    const defaultStart = new Date(defaultEnd);
-    defaultStart.setUTCDate(defaultStart.getUTCDate() - 29);
-    return { startDate: defaultStart, endDate: defaultEnd };
+    return { startDate: undefined, endDate: defaultEnd };
   }
 
-  private getBucketStart(date: Date, groupBy: SalesTrendGroupBy): Date {
+  private getSalesTrendInterval(
+    startDate: Date | undefined,
+    endDate: Date,
+  ): SalesTrendTypeEnum {
+    if (!startDate) {
+      return SalesTrendTypeEnum.YEAR;
+    }
+    if (startDate.getTime() === endDate.getTime()) {
+      return SalesTrendTypeEnum.HOUR;
+    }
+    return endDate.getTime() <= this.addUtcMonth(startDate).getTime()
+      ? SalesTrendTypeEnum.DAY
+      : SalesTrendTypeEnum.MONTH;
+  }
+
+  private addUtcMonth(date: Date): Date {
+    const year = date.getUTCFullYear();
+    const nextMonth = date.getUTCMonth() + 1;
+    const lastDayOfNextMonth = new Date(
+      Date.UTC(year, nextMonth + 1, 0),
+    ).getUTCDate();
+
+    return new Date(
+      Date.UTC(
+        year,
+        nextMonth,
+        Math.min(date.getUTCDate(), lastDayOfNextMonth),
+        date.getUTCHours(),
+        date.getUTCMinutes(),
+        date.getUTCSeconds(),
+        date.getUTCMilliseconds(),
+      ),
+    );
+  }
+
+  private getBucketStart(date: Date, interval: SalesTrendTypeEnum): Date {
     const year = date.getUTCFullYear();
     const month = date.getUTCMonth();
     const day = date.getUTCDate();
 
-    if (groupBy === SalesTrendGroupBy.MONTH) {
+    if (interval === SalesTrendTypeEnum.HOUR) {
+      return new Date(Date.UTC(year, month, day, date.getUTCHours()));
+    }
+    if (interval === SalesTrendTypeEnum.MONTH) {
       return new Date(Date.UTC(year, month, 1));
     }
-    if (groupBy === SalesTrendGroupBy.WEEK) {
-      const dayOfWeek = date.getUTCDay();
-      const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-      return new Date(Date.UTC(year, month, day + diffToMonday));
+    if (interval === SalesTrendTypeEnum.YEAR) {
+      return new Date(Date.UTC(year, 0, 1));
     }
     return new Date(Date.UTC(year, month, day));
   }
 
-  private advanceBucket(date: Date, groupBy: SalesTrendGroupBy): Date {
+  private advanceBucket(date: Date, interval: SalesTrendTypeEnum): Date {
     const year = date.getUTCFullYear();
     const month = date.getUTCMonth();
     const day = date.getUTCDate();
 
-    if (groupBy === SalesTrendGroupBy.MONTH) {
+    if (interval === SalesTrendTypeEnum.HOUR) {
+      return new Date(Date.UTC(year, month, day, date.getUTCHours() + 1));
+    }
+    if (interval === SalesTrendTypeEnum.MONTH) {
       return new Date(Date.UTC(year, month + 1, 1));
     }
-    if (groupBy === SalesTrendGroupBy.WEEK) {
-      return new Date(Date.UTC(year, month, day + 7));
+    if (interval === SalesTrendTypeEnum.YEAR) {
+      return new Date(Date.UTC(year + 1, 0, 1));
     }
     return new Date(Date.UTC(year, month, day + 1));
+  }
+
+  private formatBucketDate(date: Date, interval: SalesTrendTypeEnum): string {
+    return interval === SalesTrendTypeEnum.HOUR
+      ? date.toISOString()
+      : this.formatUtcDate(date);
   }
 
   private formatUtcDate(date: Date): string {

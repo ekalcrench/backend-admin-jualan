@@ -134,6 +134,7 @@ export class OrderRepository {
     return Promise.all([
       this.prisma.order.aggregate({
         where: { organizationId, status: OrderStatus.PAID },
+        _count: { _all: true },
         _sum: { totalAmount: true, totalQuantity: true },
       }),
       this.getTotalUnitCost({
@@ -164,6 +165,7 @@ export class OrderRepository {
           totalAmount: true,
           totalQuantity: true,
         },
+        _count: { _all: true },
       }),
       this.prisma.order.aggregate({
         where: {
@@ -175,6 +177,7 @@ export class OrderRepository {
           totalAmount: true,
           totalQuantity: true,
         },
+        _count: { _all: true },
       }),
       this.getTotalUnitCost({
         organizationId,
@@ -204,15 +207,25 @@ export class OrderRepository {
     );
   }
 
-  getSalesTrend(organizationId: string, startDate: Date, endDate: Date) {
+  getSalesTrend(
+    organizationId: string,
+    startDate: Date | undefined,
+    endDate: Date,
+  ) {
     const endDateExclusive = new Date(endDate);
     endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+    const createdAt: Prisma.DateTimeFilter<'Order'> = {
+      lt: endDateExclusive,
+    };
+    if (startDate) {
+      createdAt.gte = startDate;
+    }
 
     return this.prisma.order.findMany({
       where: {
         organizationId,
         status: OrderStatus.PAID,
-        createdAt: { gte: startDate, lt: endDateExclusive },
+        createdAt,
       },
       select: {
         createdAt: true,
