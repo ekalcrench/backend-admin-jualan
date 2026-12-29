@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
@@ -46,12 +46,9 @@ export class CreateProductDto {
     nullable: true,
   })
   @IsOptional()
-  @Transform(({ value }) =>
-    value === null || value === undefined ? value : Number(value),
-  )
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  manualCost?: number | null;
+  manualCost?: number;
 
   @ApiPropertyOptional({
     default: true,
