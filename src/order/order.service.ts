@@ -18,6 +18,7 @@ import { UpdateOrderDto } from './dto/update-order.dto.js';
 import {
   InsufficientManualProductStockError,
   InsufficientOrderInventoryError,
+  InvalidManualProductCostError,
   InvalidManualProductStockError,
   OrderInventoryReferenceError,
   OrderRepository,
@@ -929,6 +930,9 @@ export class OrderService {
       throw new ConflictException(error.message);
     }
     if (error instanceof InvalidManualProductStockError) {
+      throw new BadRequestException(error.message);
+    }
+    if (error instanceof InvalidManualProductCostError) {
       throw new BadRequestException(error.message);
     }
   }

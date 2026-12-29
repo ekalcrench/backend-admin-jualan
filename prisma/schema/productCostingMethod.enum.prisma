@@ -1,0 +1,6 @@
+enum ProductCostingMethod {
+  AUTOMATIC
+  MANUAL
+
+  @@map("product_costing_method")
+}

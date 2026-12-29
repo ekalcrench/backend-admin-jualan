@@ -44,7 +44,6 @@ export class ProductRepository {
         id: true,
         name: true,
         sellingPrice: true,
-        isActive: true,
         stockManagement: true,
         stock: true,
         inventoryPolicy: true,
@@ -98,6 +97,8 @@ export class ProductRepository {
       Prisma.ProductCreateInput,
       | 'name'
       | 'sellingPrice'
+      | 'costingMethod'
+      | 'manualCost'
       | 'isActive'
       | 'stockManagement'
       | 'stock'

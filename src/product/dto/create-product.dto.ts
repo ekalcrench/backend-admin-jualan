@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import {
   InventoryPolicy,
+  ProductCostingMethod,
   ProductStockManagement,
 } from '../../../prisma/generated/prisma/enums.js';
 import { CreateProductIngredientDto } from './create-product-ingredient.dto.js';
@@ -30,6 +31,27 @@ export class CreateProductDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   sellingPrice!: number;
+
+  @ApiPropertyOptional({
+    enum: ProductCostingMethod,
+    default: ProductCostingMethod.AUTOMATIC,
+  })
+  @IsOptional()
+  @IsEnum(ProductCostingMethod)
+  costingMethod?: ProductCostingMethod;
+
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: 9999999999999.99,
+    nullable: true,
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === null || value === undefined ? value : Number(value),
+  )
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  manualCost?: number | null;
 
   @ApiPropertyOptional({
     default: true,
