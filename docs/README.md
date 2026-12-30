@@ -9,7 +9,7 @@ Selamat datang di dokumentasi teknis backend **Admin Jualan**. Dokumentasi ini d
 ### 1. Fondasi Sistem
 
 - **[Arsitektur Aplikasi](./architecture.md)** — Stack teknologi, arsitektur layer (Controller-Service-Repository), struktur folder, multi-tenancy, dan environment variables.
-- **[Database & Prisma Schema](./database.md)** — Diagram ERD, seluruh 26 model Prisma beserta deskripsi setiap field, relasi, index/constraint, dan seluruh 16 enum.
+- **[Database & Prisma Schema](./database.md)** — Diagram ERD, model Prisma beserta deskripsi field, relasi, index/constraint, dan enum yang digunakan.
 - **[Authentication & Authorization](./authentication-authorization.md)** — Alur JWT, verifikasi OTP email, token revocation, global guards, serta matriks role platform dan organisasi.
 - **[Inventory & Product Costing (Referensi Teknis)](./inventory-costing.md)** — Spesifikasi detail mode stok (`UNTRACKED`, `MANUAL`, `INVENTORY`), alokasi FIFO, shortage lot, dan costing HPP.
 

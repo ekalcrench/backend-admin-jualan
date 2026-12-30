@@ -27,7 +27,7 @@ Mengambil daftar pengguna secara berhalaman beserta pencarian dan pengurutan.
 | `status`  | `UserStatus` | No       | Filter status (`PENDING_EMAIL`, `ACTIVE`, `SUSPENDED`)                               |
 
 > [!NOTE]
-> **Catatan Teknis (Perlu Dikonfirmasi):** Pada `UserRepository.findByPages`, filter `role` dan `status` hanya diterapkan di klausa `where` apabila `search` juga diisi; jika `search` kosong, `where` menjadi `{}`. Selain itu, item yang dikembalikan tidak melalui `toResponse()` sehingga field `password` ikut terbawa di `items`.
+> **Perilaku Implementasi Saat Ini:** `UserRepository.findByPages` mengembalikan model user raw. Implementasi belum menggunakan `toResponse()`, sehingga field sensitif seperti `password` berpotensi ikut tersedia di response. Integrasi tidak boleh menampilkan atau menyimpan field tersebut. Pengamanan output juga perlu diperbaiki sebelum go-live.
 
 **Response (`200 OK`):**
 

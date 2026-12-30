@@ -124,3 +124,5 @@ Berdasarkan penelusuran kode sumber (`src/main.ts`, `src/prisma/prisma.service.t
 | `RESEND_API_KEY`                    | Ya (saat kirim email)  | API key untuk layanan email Resend                                 |
 | `RESEND_FROM_EMAIL` / `RESEND_FROM` | Ya (saat kirim email)  | Alamat pengirim email OTP verifikasi                               |
 | `PORT`                              | Tidak (default `8080`) | Port HTTP server NestJS                                            |
+| `NODE_ENV`                          | Tidak                   | Lingkungan aplikasi, mis. `development` atau `production`          |
+| `WEB_CONCURRENCY`                   | Tidak                   | Nilai worker yang dihitung pada source; cluster saat ini dinonaktifkan |

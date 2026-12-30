@@ -46,6 +46,26 @@ Format response pagination standar:
 }
 ```
 
+### 4. Format Error
+
+NestJS mengembalikan error validasi atau aturan bisnis dalam format HTTP standar:
+
+```json
+{
+  "statusCode": 400,
+  "message": "Pesan validasi atau aturan bisnis",
+  "error": "Bad Request"
+}
+```
+
+Kode umum yang digunakan:
+
+- `400 Bad Request`: Payload/query tidak valid atau kombinasi parameter tidak sesuai.
+- `401 Unauthorized`: JWT tidak ada, tidak valid, kedaluwarsa, atau dicabut.
+- `403 Forbidden`: Klaim role atau konteks organisasi tidak memenuhi.
+- `404 Not Found`: Resource tidak ditemukan dalam organisasi.
+- `409 Conflict`: Pelanggaran unique constraint atau aturan status/resource.
+
 ---
 
 ## Daftar Modul API

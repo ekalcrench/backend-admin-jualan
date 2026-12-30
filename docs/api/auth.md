@@ -35,7 +35,7 @@ Memverifikasi email dan password pengguna, lalu mengembalikan profil user besert
 
 - Password diverifikasi menggunakan `argon2.verify`.
 - Token yang diterbitkan berlaku selama `1h` dengan `organization_roles: []` dan tanpa `organizationId`.
-- _(Catatan: Implementasi saat ini tidak memeriksa `user.status` dan mengembalikan objek `user` termasuk field `password` dari repository.)_
+- **Perilaku saat ini:** Implementasi belum memeriksa `user.status` sebelum menerbitkan token. Response `user` berasal dari objek raw repository dan secara teknis dapat memuat `password`; client tidak boleh menampilkan atau menyimpan field tersebut. Pengamanan response ini perlu diperbaiki pada implementasi endpoint.
 
 **Response (`200 OK`):**
 

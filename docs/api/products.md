@@ -86,6 +86,8 @@ Mengembalikan daftar produk (`{ name, stock }`) yang memiliki nilai stok paling 
 | `name`               | string                   | Yes         | -           | Nama produk (unik per organisasi)                                                 |
 | `sellingPrice`       | number                   | Yes         | -           | Harga jual (`>= 0`, maks 2 desimal)                                               |
 | `isActive`           | boolean                  | No          | `true`      | Status aktif produk                                                               |
+| `costingMethod`      | `ProductCostingMethod`   | No          | `AUTOMATIC` | `AUTOMATIC` menghitung dari resep FIFO; `MANUAL` menggunakan `manualCost`          |
+| `manualCost`         | number                   | Conditional | -           | HPP manual (`>= 0`, maks 2 desimal); digunakan saat `costingMethod = MANUAL`        |
 | `stockManagement`    | `ProductStockManagement` | No          | `UNTRACKED` | `UNTRACKED`, `MANUAL`, atau `INVENTORY`                                           |
 | `stock`              | integer                  | Conditional | `null`      | Wajib `>= 0` jika `stockManagement = MANUAL`; dilarang dikirim untuk mode lain    |
 | `inventoryPolicy`    | `InventoryPolicy`        | No          | `STRICT`    | `STRICT` atau `ALLOW_NEGATIVE`                                                    |
@@ -108,6 +110,35 @@ Memperbarui properti produk, menambah/mengubah `productIngredients`, dan menghap
 **Authentication:** Required (Organization Context)
 
 **Authorization:** `@OrganizationRoles(OWNER, ADMIN)`
+
+---
+
+### Activate or Deactivate Product
+
+**Endpoint:** `POST /api/products/:id/activate`
+
+**Authentication:** Required (Organization Context)
+
+**Authorization:** `@OrganizationRoles(OWNER, ADMIN)`
+
+**Request Body:**
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `isActive` | boolean | Ya | Status aktif baru produk |
+
+**Response (`200 OK`):**
+
+```json
+{
+  "isActive": true
+}
+```
+
+**Error Responses:**
+
+- `400 Bad Request`: Payload tidak valid
+- `404 Not Found`: `Product not found`
 
 ---
 

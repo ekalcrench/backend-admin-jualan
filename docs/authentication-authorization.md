@@ -103,11 +103,12 @@ Di `src/auth/auth.module.ts`, terdapat **3 guard global (`APP_GUARD`)** yang dij
      ```
 
 > [!NOTE]
-> **Catatan Teknis (Perlu Dikonfirmasi):**
+> **Perilaku Implementasi Saat Ini**
 >
-> 1. `RolesGuard` dan `OrganizationRolesGuard` memiliki implementasi yang identik dan keduanya didaftarkan sebagai `APP_GUARD`.
-> 2. Karena evaluasi menggunakan operator `OR`, jika sebuah endpoint memiliki `@Roles(...)` sekaligus `@OrganizationRoles(...)`, terpenuhinya salah satu sudah cukup untuk lolos guard.
-> 3. Pada `AuthService.login()`, sistem **tidak memeriksa** `user.status` (misalnya `PENDING_EMAIL` atau `SUSPENDED`) sebelum menerbitkan token login platform. Selain itu, `AuthService.login()` mengembalikan objek `user` mentah dari repository tanpa menghapus properti `password` (berbeda dengan `register()` dan `verifyRegistration()` yang memanggil `toResponse()`).
+> 1. `RolesGuard` dan `OrganizationRolesGuard` memiliki logika yang identik dan keduanya didaftarkan sebagai `APP_GUARD`.
+> 2. Evaluasi memakai operator `OR`: pada endpoint yang memiliki `@Roles(...)` dan `@OrganizationRoles(...)`, satu klaim yang memenuhi salah satu syarat sudah cukup.
+> 3. `AuthService.login()` saat ini belum memeriksa `user.status` sebelum menerbitkan token platform. Penerapan status akun sebaiknya ditinjau oleh integrasi keamanan sebelum go-live.
+> 4. `AuthService.login()` mengembalikan objek user mentah dari repository. Karena itu, integrasi client sebaiknya tidak mengandalkan response sebagai profil publik; endpoint `register` dan `verifyRegistration` sudah menggunakan `toResponse()` yang menyembunyikan password.
 
 ---
 

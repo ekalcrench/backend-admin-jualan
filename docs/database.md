@@ -326,6 +326,8 @@ erDiagram
 | `name` | `String` | Yes | - | Nama produk (unik per organisasi) |
 | `sellingPrice` | `Decimal` (`@db.Decimal(15, 2)`) | Yes | - | Harga jual dasar produk |
 | `isActive` | `Boolean` | Yes | `true` | Status aktif; produk nonaktif tidak dapat ditambahkan ke order baru |
+| `costingMethod` | `ProductCostingMethod` | Yes | `AUTOMATIC` | Metode HPP produk (`AUTOMATIC` atau `MANUAL`) |
+| `manualCost` | `Decimal?` (`@db.Decimal(15, 2)`) | No | `null` | HPP manual yang dipakai bila `costingMethod = MANUAL` |
 | `stockManagement` | `ProductStockManagement` | Yes | `UNTRACKED` | Mode manajemen stok (`UNTRACKED`, `MANUAL`, `INVENTORY`) |
 | `stock` | `Int?` | No | `null` | Counter stok manual (hanya terisi jika `stockManagement = MANUAL`; `null` untuk mode lain) |
 | `inventoryPolicy` | `InventoryPolicy` | Yes | `STRICT` | Kebijakan stok inventori (`STRICT` atau `ALLOW_NEGATIVE`) saat `stockManagement = INVENTORY` |
@@ -604,6 +606,8 @@ erDiagram
 | `ProductStockManagement` | `UNTRACKED` | Stok produk tidak dilacak (selalu tersedia, API `stock: null`) |
 | `ProductStockManagement` | `MANUAL` | Stok menggunakan counter integer `Product.stock` |
 | `ProductStockManagement` | `INVENTORY` | Stok dihitung otomatis dari ketersediaan bahan baku di `ProductIngredient` |
+| `ProductCostingMethod` | `AUTOMATIC` | HPP dihitung otomatis dari resep bahan dan lot FIFO |
+| `ProductCostingMethod` | `MANUAL` | HPP menggunakan nilai `manualCost` pada produk |
 | `CostingStatus` | `UNKNOWN` | HPP item order tidak dapat dihitung penuh (mis. ada bahan tanpa lot/shortage atau data lama) |
 | `CostingStatus` | `CALCULATED` | HPP item order berhasil dihitung dari lot FIFO |
 | `OrderStatus` | `UNPAID` | Order belum dibayar (stok sudah dipotong, masih bisa di-edit/hapus) |

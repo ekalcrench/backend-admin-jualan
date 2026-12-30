@@ -71,6 +71,66 @@ Mengembalikan produk paling laris (`mostSellItems*`) dan paling sedikit terjual 
 
 ---
 
+### Get Sales Trend
+
+**Endpoint:** `GET /api/orders/sales-trend`
+
+**Deskripsi:**
+Mengembalikan tren pendapatan penjualan dan laba kotor berdasarkan rentang waktu.
+
+**Authentication:** Required (Organization Context)
+
+**Authorization:** `@OrganizationRoles(OWNER, ADMIN)`
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `startDate` | date | Tidak | Awal periode (`YYYY-MM-DD`) |
+| `endDate` | date | Tidak | Akhir periode (`YYYY-MM-DD`) |
+
+---
+
+### Get Top Products
+
+**Endpoint:** `GET /api/orders/top-products`
+
+**Deskripsi:**
+Mengembalikan produk dengan penjualan tertinggi dalam periode tertentu.
+
+**Authentication:** Required (Organization Context)
+
+**Authorization:** `@OrganizationRoles(OWNER, ADMIN)`
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `startDate` | date | Tidak | - | Awal periode |
+| `endDate` | date | Tidak | - | Akhir periode |
+| `limit` | integer | Tidak | `5` | Jumlah produk, rentang `1-100` |
+
+---
+
+### Get Recent Orders
+
+**Endpoint:** `GET /api/orders/recent`
+
+**Deskripsi:**
+Mengembalikan pesanan terbaru untuk kebutuhan dashboard.
+
+**Authentication:** Required (Organization Context)
+
+**Authorization:** `@OrganizationRoles(OWNER, ADMIN)`
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `limit` | integer | Tidak | `5` | Jumlah pesanan, rentang `1-50` |
+
+---
+
 ### Get Order by ID
 
 **Endpoint:** `GET /api/orders/:id`

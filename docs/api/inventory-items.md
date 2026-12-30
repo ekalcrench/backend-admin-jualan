@@ -69,6 +69,17 @@ Mengambil seluruh item inventori aktif (`id`, `name`, `unit`) diurutkan berdasar
 ]
 ```
 
+### Get Inventory Item Options with Stock
+
+**Endpoint:** `GET /api/inventory-items/options/with-stock`
+
+**Deskripsi:**
+Mengambil opsi item aktif beserta saldo lot yang tersedia untuk kebutuhan form pembelian, preparation, atau konfigurasi produk.
+
+**Authentication:** Required (Organization Context)
+
+**Authorization:** `@OrganizationRoles(OWNER, ADMIN, MEMBER)`
+
 ---
 
 ### Get Total Inventory Assets
