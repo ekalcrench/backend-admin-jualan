@@ -3,7 +3,6 @@ import { Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
-  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -49,14 +48,6 @@ export class CreateProductDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   manualCost?: number;
-
-  @ApiPropertyOptional({
-    default: true,
-    description: 'Inactive products cannot be added to new orders',
-  })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 
   @ApiPropertyOptional({
     enum: ProductStockManagement,

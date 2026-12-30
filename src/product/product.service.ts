@@ -14,6 +14,7 @@ import { CreateProductDto } from './dto/create-product.dto.js';
 import { GetByPagesDto } from './dto/get-by-pages.dto.js';
 import { GetProductOptionsDto } from './dto/get-product-options.dto.js';
 import { UpdateProductIngredientDto } from './dto/update-product-ingredient.dto.js';
+import { UpdateProductActiveStatusDto } from './dto/update-product-active-status.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { ProductRepository } from './product.repository.js';
 import { ProductIngredientChange } from './types/product-ingredient-change.type.js';
@@ -151,7 +152,7 @@ export class ProductService {
           sellingPrice: dto.sellingPrice,
           costingMethod,
           manualCost: dto.manualCost ?? null,
-          isActive: dto.isActive ?? true,
+          isActive: true,
           stockManagement,
           stock: dto.stock ?? null,
           inventoryPolicy: dto.inventoryPolicy,
@@ -240,7 +241,6 @@ export class ProductService {
         costingMethod: dto.costingMethod,
       }),
       ...(dto.manualCost !== undefined && { manualCost: dto.manualCost }),
-      ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       ...(dto.stockManagement !== undefined && {
         stockManagement: dto.stockManagement,
       }),
@@ -280,6 +280,21 @@ export class ProductService {
       this.throwIfDuplicateName(error);
       throw error;
     }
+  }
+
+  async updateActiveStatus(
+    id: string,
+    dto: UpdateProductActiveStatusDto,
+    userHeader: UserRequestHeader,
+  ) {
+    const organizationId = this.requireOrganizationId(userHeader);
+    await this.ensureExists(id, organizationId);
+
+    const product = await this.productRepository.updateActiveStatus(
+      id,
+      dto.isActive,
+    );
+    return { isActive: product.isActive };
   }
 
   async delete(id: string, userHeader: UserRequestHeader) {

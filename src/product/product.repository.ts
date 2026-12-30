@@ -205,6 +205,14 @@ export class ProductRepository {
     });
   }
 
+  updateActiveStatus(id: string, isActive: boolean) {
+    return this.prisma.product.update({
+      where: { id },
+      data: { isActive },
+      include: productInclude,
+    });
+  }
+
   delete(id: string, organizationId: string) {
     return this.prisma.$transaction(async (transaction) => {
       const product = await transaction.product.findFirst({
