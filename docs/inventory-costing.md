@@ -1,92 +1,98 @@
-# Inventory tracking and product costing
+# Pelacakan Inventori dan HPP Produk
 
-Product stock management has three modes: `UNTRACKED`, `MANUAL`, and
-`INVENTORY`. Modifier options continue to use independent `trackInventory` and
-`inventoryPolicy` settings. Product ingredients remain optional. Each
-configured ingredient must reference an inventory item in the product's
-organization and have a positive quantity. Modifier inventory item and
-quantity must be configured together; enabling modifier tracking without an
-item is invalid.
+Manajemen stok produk memiliki tiga mode: `UNTRACKED`, `MANUAL`, dan `INVENTORY`.
+Opsi modifier tetap menggunakan pengaturan independen `trackInventory` dan
+`inventoryPolicy`. Komposisi bahan produk bersifat opsional. Setiap bahan yang
+dikonfigurasi harus mengacu pada item inventori milik organisasi produk dan
+memiliki kuantitas positif. Item inventori dan kuantitas pada modifier harus
+dikonfigurasi secara berpasangan; mengaktifkan `trackInventory` tanpa item
+inventori adalah tidak valid.
 
-`UNTRACKED` means unlimited product availability and returns `stock: null`.
-`MANUAL` requires a non-negative integer stock value. Orders decrement that
-counter at creation, including unpaid orders, and reject a line when the
-aggregate ordered quantity exceeds available stock. This rule is always strict
-and does not use `inventoryPolicy`. Editing or deleting an unpaid order
-restores its previous manual deductions before applying the edited quantities.
-Manual stock changes are protected by product-row locks and conditional
-updates.
+`UNTRACKED` berarti ketersediaan produk tidak dibatasi dan mengembalikan
+`stock: null`. `MANUAL` memerlukan nilai stok integer yang tidak negatif.
+Pembuatan order mengurangi counter tersebut, termasuk untuk order `UNPAID`,
+dan menolak item jika kuantitas teragregasi melebihi stok tersedia. Aturan ini
+selalu ketat dan tidak menggunakan `inventoryPolicy`. Edit atau delete pada
+order `UNPAID` mengembalikan pengurangan manual sebelumnya sebelum menerapkan
+kuantitas baru. Perubahan stok manual dilindungi oleh lock pada row produk dan
+conditional update.
 
-`INVENTORY` derives product stock from its ingredients and inventory lots.
-Product ingredient quantities are deducted only in this mode. Existing
-products with `trackInventory: true` migrate to `INVENTORY`; others migrate to
-`UNTRACKED`.
+`INVENTORY` menghitung stok produk dari komposisi bahan dan lot inventori.
+Kuantitas bahan produk hanya dikurangi pada mode ini. Produk lama yang memiliki
+`trackInventory: true` dimigrasikan ke `INVENTORY`; produk lainnya dimigrasikan
+ke `UNTRACKED`.
 
-## Order behavior
+## Perilaku Order
 
-Order creation resolves active products and selected active modifier options
-inside one serializable transaction. It snapshots prices, recipe-derived unit
-cost, cost status, and modifier inventory settings, then applies tracked stock
-consumption in that transaction. Modifier tracking is independent of product
-stock management. An unpaid order's stock is already deducted; marking it paid
-does not deduct again. Editing an unpaid order returns its previous manual
-product stock and inventory-lot movements, then reapplies its current
-requirements atomically. Deleting an unpaid deducted order returns its manual
-product stock and net inventory-lot movements. Inventory-lot returns are
-recorded as `RETURN` inventory transactions; order-item snapshots record which
-manual product quantities were deducted.
+Pembuatan order menyelesaikan produk aktif dan opsi modifier aktif dalam satu
+transaksi `Serializable`. Sistem membuat snapshot harga, HPP per unit dari
+resep, cost status, dan pengaturan inventori modifier, lalu menerapkan konsumsi
+stok yang dilacak dalam transaksi yang sama. Pelacakan modifier tidak bergantung
+pada mode stok produk.
 
-Consumption from all tracked recipe and modifier sources is aggregated by
-inventory item and allocated FIFO by `(receivedAt, id)`. Inventory item rows are
-locked in ID order, lots are updated conditionally, and the transaction uses
-serializable isolation. A failed strict check rolls back the full order.
+Stok order `UNPAID` sudah dikurangi saat dibuat; `mark as paid` tidak mengurangi
+stok lagi. Update pada order `UNPAID` mengembalikan pengurangan stok manual dan
+pergerakan lot sebelumnya, lalu menerapkan kebutuhan terbaru secara atomik.
+Delete pada order `UNPAID` mengembalikan stok manual dan mutasi lot bersih.
+Pengembalian lot dicatat sebagai transaksi inventori `RETURN`; snapshot order
+item mencatat kuantitas stok manual yang dikurangi.
 
-## Policies and shortages
+Seluruh kebutuhan dari resep dan modifier yang dilacak diagregasi per item
+inventori lalu dialokasikan FIFO berdasarkan `(receivedAt, id)`. Row item
+inventori dikunci berdasarkan urutan ID, lot diperbarui secara kondisional,
+dan transaksi menggunakan isolasi `Serializable`. Pemeriksaan `STRICT` yang
+gagal akan rollback seluruh order.
 
-- `STRICT` requires strict-policy tracked demand for an inventory item to be
-  no greater than its net remaining quantity. Strict sources allocate first;
-  an `ALLOW_NEGATIVE` source for the same item may then consume the remainder
-  and create a shortage.
-- `ALLOW_NEGATIVE` permits a shortage. Available positive lots are used FIFO;
-  the remaining shortage is assigned to the oldest lot by `(receivedAt, id)`.
-  If the item has no lot, the system creates a zero-quantity shortage lot with
-  negative `remainingQuantity` and unknown cost. This makes the shortage
-  visible in stock totals and inventory transactions rather than dropping it.
+## Policies dan Shortage
 
-The existing manual lot editor remains an absolute stock adjustment: it writes
-the requested `remainingQuantity` and records the signed difference as an
-`ADJUSTMENT_IN` or `ADJUSTMENT_OUT` transaction. It does not erase the order
-shortage or transaction history, and its input validation continues to reject
-negative manual quantities.
+- `STRICT` mewajibkan permintaan ter-lacak dengan policy ketat tidak boleh
+  melebihi jumlah remaining quantity bersih item inventori. Sumber ketat
+  dialokasikan terlebih dahulu; sumber `ALLOW_NEGATIVE` untuk item yang sama
+  dapat memakai sisa permintaan dan membuat shortage.
+- `ALLOW_NEGATIVE` mengizinkan shortage. Lot positif yang tersedia dikonsumsi
+  FIFO; sisa shortage dibebankan ke lot tertua berdasarkan `(receivedAt, id)`.
+  Jika item belum memiliki lot, sistem membuat shortage lot berkuantitas nol
+  dengan `remainingQuantity` negatif dan cost tidak diketahui. Shortage tetap
+  terlihat pada total stok dan transaksi inventori.
+
+Manual lot editor tetap memakai absolute stock adjustment: sistem menulis
+`remainingQuantity` sesuai input dan mencatat selisih bertanda sebagai transaksi
+`ADJUSTMENT_IN` atau `ADJUSTMENT_OUT`. Penyesuaian tersebut tidak menghapus
+shortage order atau riwayat transaksi, dan validasi tetap menolak kuantitas manual
+negatif.
 
 ## Costing
 
-Costing is read-only except for the stock allocation already performed for an
-`INVENTORY` product or tracked modifier. Product ingredient costs are calculated
-whenever configured, including `UNTRACKED` and `MANUAL` products. A linked modifier inventory item
-contributes cost whether or not its tracking is enabled; an unlinked modifier
-has no inventory-derived cost.
+Costing bersifat read-only kecuali alokasi stok yang dilakukan untuk produk
+`INVENTORY` atau modifier ter-lacak. Cost komponen produk dihitung ketika
+dikonfigurasi, termasuk untuk produk `UNTRACKED` dan `MANUAL`. Modifier yang
+terhubung ke item inventori tetap berkontribusi pada cost meskipun tracking
+dinonaktifkan; modifier tanpa item inventori tidak memiliki inventory-derived
+cost.
 
-FIFO uses `InventoryLot.unitCost`. Tracked allocations use the same lots and
-quantities as the stock deduction. Non-tracked sources use a read-only FIFO
-cost estimate and do not reserve or mutate stock. If any configured source
-cannot be fully costed from available lots (including a shortage with no lot),
-the order item has `costingStatus: UNKNOWN` and API `unitCost: null`; otherwise
-the status is `CALCULATED`, including a genuine zero cost. Historical order
-items keep their unit-cost snapshots when catalog configuration or lot costs
-change. Gross profit is reported as `null` for a period containing an unknown
-paid item cost. Pre-existing order-item rows are migrated as `UNKNOWN` because
-the prior schema could not distinguish a real zero from a missing cost.
+FIFO menggunakan `InventoryLot.unitCost`. Tracked allocation memakai lot dan
+kuantitas yang sama dengan stock deduction. Sumber yang tidak dilacak memakai
+FIFO cost estimate read-only tanpa reserve atau mutasi stok. Jika salah satu
+sumber tidak dapat dihitung penuh dari lot yang tersedia, termasuk shortage
+tanpa lot, order item memiliki `costingStatus: UNKNOWN` dan `unitCost: null`;
+sebaliknya statusnya `CALCULATED`, termasuk cost nol yang valid.
 
-## API fields
+Order item historis menyimpan snapshot unit cost ketika konfigurasi produk atau
+cost lot berubah. Gross profit dilaporkan sebagai `null` untuk periode yang
+memiliki paid item dengan cost `UNKNOWN`. Row order item lama dimigrasikan sebagai
+`UNKNOWN` karena schema sebelumnya tidak dapat membedakan cost nol yang valid
+dari cost yang tidak tersedia.
 
-Product create/update accepts `stockManagement`, `stock`, and `inventoryPolicy`.
-`stock` is required when creating or switching to `MANUAL`, and may only be set
-while the effective mode is `MANUAL`. It is returned as `null` for
-`UNTRACKED`, as the configured counter for `MANUAL`, and as the
-ingredient-derived quantity for `INVENTORY`. `productIngredients` may be
-omitted on create. Modifier-option create/update continues to accept
-`trackInventory` and `inventoryPolicy`. Order item responses add
-`costingStatus`, and `unitCost` is nullable when cost is unknown. Overview
-gross-profit fields are nullable when the selected period includes unknown
-costs.
+## API Fields
+
+Create dan update produk menerima `stockManagement`, `stock`, dan
+`inventoryPolicy`. `stock` wajib saat create atau switch ke `MANUAL`, dan hanya
+dapat dikirim ketika effective mode adalah `MANUAL`. Nilainya dikembalikan sebagai
+`null` untuk `UNTRACKED`, counter yang dikonfigurasi untuk `MANUAL`, dan kuantitas
+turunan dari bahan untuk `INVENTORY`. `productIngredients` dapat dihilangkan pada
+create.
+
+Create dan update modifier option tetap menerima `trackInventory` dan
+`inventoryPolicy`. Response order item menambahkan `costingStatus`, sedangkan
+`unitCost` nullable jika cost tidak diketahui. Gross-profit field pada overview
+nullable jika periode yang dipilih memiliki unknown cost.
