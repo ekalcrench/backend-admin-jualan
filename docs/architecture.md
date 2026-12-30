@@ -126,3 +126,82 @@ Berdasarkan penelusuran kode sumber (`src/main.ts`, `src/prisma/prisma.service.t
 | `PORT`                              | Tidak (default `8080`) | Port HTTP server NestJS                                            |
 | `NODE_ENV`                          | Tidak                   | Lingkungan aplikasi, mis. `development` atau `production`          |
 | `WEB_CONCURRENCY`                   | Tidak                   | Nilai worker yang dihitung pada source; cluster saat ini dinonaktifkan |
+
+---
+
+## 7. Setup, Build, dan Deployment
+
+### Development
+
+Dependency di-install deterministik dari `package-lock.json`:
+
+```bash
+npm ci
+npm run prisma:generate
+npm run prisma:migrate
+npm run start:dev
+```
+
+`start:dev` menjalankan NestJS dalam watch mode. Server mendengarkan pada
+`PORT`, dengan default `8080`. Swagger tersedia di `/api`.
+
+Perintah Prisma yang tersedia:
+
+| Perintah | Fungsi |
+| --- | --- |
+| `npm run prisma:generate` | Generate Prisma Client ke `prisma/generated/prisma` |
+| `npm run prisma:migrate` | Jalankan `prisma migrate dev` untuk development |
+| `npm run prisma:deploy` | Jalankan `prisma migrate deploy` untuk migration yang sudah ada |
+| `npm run prisma:reset` | Reset database development beserta seluruh datanya |
+| `npm run prisma:studio` | Membuka Prisma Studio |
+| `npm run prisma:seed` | Menjalankan seed jika script seed tersedia pada Prisma |
+
+### Build dan Production Lokal
+
+```bash
+npm run build
+npm run prisma:deploy
+npm run start:prod
+```
+
+`prebuild` menjalankan `prisma generate` sebelum `nest build` dan `tsc-alias`.
+Output berada di `dist/`; entry production adalah `dist/src/main`.
+
+Perintah quality dan testing:
+
+```bash
+npm run lint
+npm run format
+npm run test
+npm run test:watch
+npm run test:cov
+npm run test:e2e
+npm run test:debug
+```
+
+### Docker
+
+`Dockerfile` menggunakan Node.js `24.18.0-alpine` dan menjalankan:
+
+1. `npm ci`
+2. `npx prisma generate`
+3. `npm run build`
+4. `npx prisma migrate deploy`
+5. `npm run start:prod`
+
+Build dan run image:
+
+```bash
+docker build -t backend-admin-jualan .
+docker run --name backend-admin-jualan \
+  -p 8080:8080 \
+  -e DATABASE_URL="<postgresql-connection-string>" \
+  -e JWT_SECRET="<jwt-secret>" \
+  -e RESEND_API_KEY="<resend-api-key>" \
+  -e RESEND_FROM_EMAIL="<sender-email>" \
+  backend-admin-jualan
+```
+
+Container hanya dapat start jika `DATABASE_URL` dapat diakses saat startup karena
+`CMD` menjalankan migration sebelum server production. Untuk PostgreSQL lain
+container, gunakan service/container host pada `DATABASE_URL`, bukan `localhost`.
