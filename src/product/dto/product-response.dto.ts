@@ -3,6 +3,7 @@ import { BaseResponseDto } from '../../common/dto/base-response.dto.js';
 import {
   InventoryPolicy,
   InventoryUnit,
+  ProductCostingMethod,
   ProductStockManagement,
 } from '../../../prisma/generated/prisma/enums.js';
 
@@ -48,6 +49,15 @@ export class ProductResponseDto extends BaseResponseDto {
 
   @ApiProperty({ minimum: 0 })
   sellingPrice!: number;
+
+  @ApiProperty({
+    enum: ProductCostingMethod,
+    example: ProductCostingMethod.AUTOMATIC,
+  })
+  costingMethod!: ProductCostingMethod;
+
+  @ApiProperty({ example: 2500, minimum: 0, nullable: true })
+  manualCost!: number | null;
 
   @ApiProperty({
     example: true,

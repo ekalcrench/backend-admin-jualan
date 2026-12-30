@@ -1,6 +1,7 @@
 import { Prisma } from '../../../prisma/generated/prisma/client.js';
 import {
   InventoryPolicy,
+  ProductCostingMethod,
   ProductStockManagement,
 } from '../../../prisma/generated/prisma/enums.js';
 
@@ -30,6 +31,8 @@ export type ResolvedOrderModifierItem = {
   productId: string;
   productName: string;
   sellingPrice: Prisma.Decimal;
+  costingMethod: ProductCostingMethod;
+  manualCost: Prisma.Decimal | null;
   stockManagement: ProductStockManagement;
   inventoryPolicy: InventoryPolicy;
   productIngredients: Array<{

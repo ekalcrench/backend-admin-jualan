@@ -13,6 +13,8 @@ type ProductWithOrderingModifiers = Prisma.ProductGetPayload<{
     organizationId: true;
     name: true;
     sellingPrice: true;
+    costingMethod: true;
+    manualCost: true;
     isActive: true;
     stockManagement: true;
     inventoryPolicy: true;
@@ -73,6 +75,8 @@ export class ProductModifierOrderingService {
             organizationId: true,
             name: true,
             sellingPrice: true,
+            costingMethod: true,
+            manualCost: true,
             isActive: true,
             stockManagement: true,
             inventoryPolicy: true,
@@ -154,6 +158,8 @@ export class ProductModifierOrderingService {
       productId: product.id,
       productName: product.name,
       sellingPrice: product.sellingPrice,
+      costingMethod: product.costingMethod,
+      manualCost: product.manualCost,
       stockManagement: product.stockManagement,
       inventoryPolicy: product.inventoryPolicy,
       productIngredients: product.productIngredients,

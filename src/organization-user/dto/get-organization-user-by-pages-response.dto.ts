@@ -1,10 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { DefaultPaginationResponseDto } from '../../common/dto/default-pagination-response.dto.js';
-import { InventoryItemResponseDto } from './inventory-item-response.dto.js';
+import { OrganizationUserResponseDto } from './organization-user-response.dto.js';
 
-export class InventoryItemGetByPagesResponseDto {
-  @ApiProperty({ type: [InventoryItemResponseDto] })
-  items!: InventoryItemResponseDto[];
+export class GetOrganizationUserByPagesResponseDto {
+  @ApiProperty({ type: [OrganizationUserResponseDto] })
+  items!: OrganizationUserResponseDto[];
 
   @ApiProperty({ type: DefaultPaginationResponseDto })
   pagination!: DefaultPaginationResponseDto;

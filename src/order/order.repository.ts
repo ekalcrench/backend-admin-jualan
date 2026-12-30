@@ -7,12 +7,13 @@ import {
   InventoryTransactionType,
   OrderStatus,
   OrderType,
+  ProductCostingMethod,
   ProductStockManagement,
   Prisma,
 } from '../../prisma/generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { sortMap } from './constants/sort-map.constants.js';
-import type { FindByPagesParams } from './types/find-by-pages-params.types.js';
+import type { OrderFindByPagesParams } from './types/order-find-by-pages-params.types.js';
 import type { OrderItemChange } from './types/order-item-change.type.js';
 import { responseInclude } from './constants/response-include.constants.js';
 import { roundCost } from '../common/constants/round-cost.constants.js';
@@ -46,6 +47,13 @@ export class InvalidManualProductStockError extends Error {
   }
 }
 
+export class InvalidManualProductCostError extends Error {
+  constructor(productName: string) {
+    super(`Biaya manual untuk produk "${productName}" belum dikonfigurasi`);
+    this.name = 'InvalidManualProductCostError';
+  }
+}
+
 /**
  * Raised when an order (or one of its modifier snapshots) references an
  * inventory item that no longer exists in the organization. Deducting another
@@ -61,6 +69,9 @@ export class OrderInventoryReferenceError extends Error {
 
 type InventoryLineInput = {
   quantity: number;
+  productName: string;
+  costingMethod: ProductCostingMethod;
+  manualCost: Prisma.Decimal | null;
   productTrackInventory: boolean;
   productInventoryPolicy: InventoryPolicy;
   productIngredients: Array<{
@@ -134,6 +145,7 @@ export class OrderRepository {
     return Promise.all([
       this.prisma.order.aggregate({
         where: { organizationId, status: OrderStatus.PAID },
+        _count: { _all: true },
         _sum: { totalAmount: true, totalQuantity: true },
       }),
       this.getTotalUnitCost({
@@ -164,6 +176,7 @@ export class OrderRepository {
           totalAmount: true,
           totalQuantity: true,
         },
+        _count: { _all: true },
       }),
       this.prisma.order.aggregate({
         where: {
@@ -175,6 +188,7 @@ export class OrderRepository {
           totalAmount: true,
           totalQuantity: true,
         },
+        _count: { _all: true },
       }),
       this.getTotalUnitCost({
         organizationId,
@@ -189,27 +203,183 @@ export class OrderRepository {
 
   private async getTotalUnitCost(
     where: Prisma.OrderWhereInput,
-  ): Promise<Prisma.Decimal | null> {
+  ): Promise<Prisma.Decimal> {
     const items = await this.prisma.orderItem.findMany({
       where: { order: { is: { ...where, status: OrderStatus.PAID } } },
       select: { quantity: true, unitCost: true, costingStatus: true },
     });
-    if (items.some((item) => item.costingStatus === CostingStatus.UNKNOWN)) {
-      return null;
-    }
 
     return items.reduce(
-      (total, item) => total.plus(item.unitCost.mul(item.quantity)),
+      (total, item) =>
+        item.costingStatus === CostingStatus.UNKNOWN
+          ? total
+          : total.plus(item.unitCost.mul(item.quantity)),
       new Prisma.Decimal(0),
     );
   }
 
-  async findByPages(data: FindByPagesParams) {
-    const { page, size, sortBy, search, startDate, endDate, organizationId } =
-      data;
+  getSalesTrend(
+    organizationId: string,
+    startDate: Date | undefined,
+    endDate: Date,
+  ) {
+    const endDateExclusive = new Date(endDate);
+    endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+    const createdAt: Prisma.DateTimeFilter<'Order'> = {
+      lt: endDateExclusive,
+    };
+    if (startDate) {
+      createdAt.gte = startDate;
+    }
+
+    return this.prisma.order.findMany({
+      where: {
+        organizationId,
+        status: OrderStatus.PAID,
+        createdAt,
+      },
+      select: {
+        createdAt: true,
+        totalAmount: true,
+        items: {
+          select: {
+            quantity: true,
+            unitCost: true,
+            costingStatus: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  getTopProducts(organizationId: string, startDate?: Date, endDate?: Date) {
+    const createdAt: { gte?: Date; lt?: Date } = {};
+    if (startDate) {
+      createdAt.gte = startDate;
+    }
+    if (endDate) {
+      const endDateExclusive = new Date(endDate);
+      endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+      createdAt.lt = endDateExclusive;
+    }
+
+    return this.prisma.orderItem.findMany({
+      where: {
+        order: {
+          is: {
+            organizationId,
+            status: OrderStatus.PAID,
+            ...(startDate || endDate ? { createdAt } : {}),
+          },
+        },
+      },
+      select: {
+        productId: true,
+        quantity: true,
+        unitPrice: true,
+        unitCost: true,
+        costingStatus: true,
+        product: { select: { name: true } },
+        modifiers: { select: { unitPrice: true } },
+      },
+    });
+  }
+
+  async getRecentOrders(organizationId: string, limit: number) {
+    const orders = await this.prisma.order.findMany({
+      where: { organizationId },
+      take: limit,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        orderNumber: true,
+        type: true,
+        referenceId: true,
+        totalAmount: true,
+        status: true,
+        createdAt: true,
+        customer: { select: { name: true } },
+      },
+    });
+
+    if (!orders.length) {
+      return [];
+    }
+
+    const deliveryIds = orders
+      .filter(
+        (order) => !order.customer?.name && order.type === OrderType.DELIVERY,
+      )
+      .map((order) => order.referenceId);
+    const takeawayIds = orders
+      .filter(
+        (order) => !order.customer?.name && order.type === OrderType.TAKEAWAY,
+      )
+      .map((order) => order.referenceId);
+    const dineInIds = orders
+      .filter(
+        (order) => !order.customer?.name && order.type === OrderType.DINE_IN,
+      )
+      .map((order) => order.referenceId);
+
+    const [deliveryNames, takeawayNames, dineInNames] = await Promise.all([
+      deliveryIds.length
+        ? this.prisma.deliveryOrder.findMany({
+            where: { id: { in: deliveryIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      takeawayIds.length
+        ? this.prisma.takeawayOrder.findMany({
+            where: { id: { in: takeawayIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      dineInIds.length
+        ? this.prisma.dineInOrder.findMany({
+            where: { id: { in: dineInIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const nameByReferenceId = new Map<string, string | null>([
+      ...deliveryNames.map((item) => [item.id, item.name] as const),
+      ...takeawayNames.map((item) => [item.id, item.name] as const),
+      ...dineInNames.map((item) => [item.id, item.name] as const),
+    ]);
+
+    return orders.map((order) => ({
+      id: order.id,
+      orderNumber: order.orderNumber,
+      customerName:
+        order.customer?.name ??
+        nameByReferenceId.get(order.referenceId) ??
+        null,
+      totalAmount: order.totalAmount,
+      status: order.status,
+      createdAt: order.createdAt,
+    }));
+  }
+
+  async findByPages(data: OrderFindByPagesParams) {
+    const {
+      page,
+      size,
+      sortBy,
+      search,
+      startDate,
+      endDate,
+      status,
+      type,
+      organizationId,
+    } = data;
     const skip = (page - 1) * size;
     const where: Prisma.OrderWhereInput = {
       organizationId,
+      ...(status && { status }),
+      ...(type && { type }),
       ...(search && {
         OR: [
           { orderNumber: { contains: search, mode: 'insensitive' } },
@@ -392,6 +562,9 @@ export class OrderRepository {
             organizationId,
             resolvedItems.map((resolved, index) => ({
               quantity: orderItems[index].quantity,
+              productName: resolved.productName,
+              costingMethod: resolved.costingMethod,
+              manualCost: resolved.manualCost,
               productTrackInventory:
                 resolved.stockManagement === ProductStockManagement.INVENTORY,
               productInventoryPolicy: resolved.inventoryPolicy,
@@ -641,6 +814,9 @@ export class OrderRepository {
             organizationId,
             resolvedItems.map((resolved, index) => ({
               quantity: changeMeta.get(itemChanges[index])!.quantity,
+              productName: resolved.productName,
+              costingMethod: resolved.costingMethod,
+              manualCost: resolved.manualCost,
               productIngredients: resolved.productIngredients,
               modifiers: resolved.modifierSnapshots ?? [],
             })),
@@ -1236,6 +1412,9 @@ export class OrderRepository {
     organizationId: string,
     products: Array<{
       quantity: number;
+      productName: string;
+      costingMethod: ProductCostingMethod;
+      manualCost: Prisma.Decimal | null;
       productIngredients: Array<{
         inventoryItemId: string;
         quantity: Prisma.Decimal;
@@ -1259,10 +1438,18 @@ export class OrderRepository {
       ),
     ];
     if (!inventoryItemIds.length) {
-      return products.map(() => ({
-        unitCost: new Prisma.Decimal(0),
-        costingStatus: CostingStatus.UNKNOWN,
-      }));
+      return products.map((product) => {
+        const manualUnitCost = this.getManualUnitCost(product);
+        return manualUnitCost
+          ? {
+              unitCost: manualUnitCost,
+              costingStatus: CostingStatus.CALCULATED,
+            }
+          : {
+              unitCost: new Prisma.Decimal(0),
+              costingStatus: CostingStatus.UNKNOWN,
+            };
+      });
     }
 
     const inventoryItems = await transaction.inventoryItem.findMany({
@@ -1309,6 +1496,8 @@ export class OrderRepository {
       ]),
     );
     return products.map((product) => {
+      const manualUnitCost = this.getManualUnitCost(product);
+
       let totalCost = new Prisma.Decimal(0);
       const sources = [
         ...product.productIngredients,
@@ -1349,11 +1538,32 @@ export class OrderRepository {
         totalCost = totalCost.plus(sourceCost);
       }
 
-      return {
-        unitCost: roundCost(totalCost.div(product.quantity), 3),
-        costingStatus: known ? CostingStatus.CALCULATED : CostingStatus.UNKNOWN,
-      };
+      return manualUnitCost
+        ? {
+            unitCost: manualUnitCost,
+            costingStatus: CostingStatus.CALCULATED,
+          }
+        : {
+            unitCost: roundCost(totalCost.div(product.quantity), 3),
+            costingStatus: known
+              ? CostingStatus.CALCULATED
+              : CostingStatus.UNKNOWN,
+          };
     });
+  }
+
+  private getManualUnitCost(product: {
+    productName: string;
+    costingMethod: ProductCostingMethod;
+    manualCost: Prisma.Decimal | null;
+  }) {
+    if (product.costingMethod !== ProductCostingMethod.MANUAL) {
+      return null;
+    }
+    if (product.manualCost === null) {
+      throw new InvalidManualProductCostError(product.productName);
+    }
+    return roundCost(product.manualCost, 3);
   }
 
   private async prepareOrderInventoryAndCosts(
@@ -1423,10 +1633,18 @@ export class OrderRepository {
     ];
     if (!inventoryItemIds.length) {
       return {
-        costs: lines.map(() => ({
-          unitCost: new Prisma.Decimal(0),
-          costingStatus: CostingStatus.UNKNOWN,
-        })),
+        costs: lines.map((line) => {
+          const manualUnitCost = this.getManualUnitCost(line);
+          return manualUnitCost
+            ? {
+                unitCost: manualUnitCost,
+                costingStatus: CostingStatus.CALCULATED,
+              }
+            : {
+                unitCost: new Prisma.Decimal(0),
+                costingStatus: CostingStatus.UNKNOWN,
+              };
+        }),
         lotUpdates: [],
         consumptions: [],
       };
@@ -1637,12 +1855,22 @@ export class OrderRepository {
       }
     }
 
-    const costs = lines.map((line, index) => ({
-      unitCost: roundCost(lineCosts[index].div(line.quantity), 3),
-      costingStatus: lineCostsKnown[index]
-        ? CostingStatus.CALCULATED
-        : CostingStatus.UNKNOWN,
-    }));
+    const costs = lines.map((line, index) => {
+      const manualUnitCost = this.getManualUnitCost(line);
+      if (manualUnitCost) {
+        return {
+          unitCost: manualUnitCost,
+          costingStatus: CostingStatus.CALCULATED,
+        };
+      }
+
+      return {
+        unitCost: roundCost(lineCosts[index].div(line.quantity), 3),
+        costingStatus: lineCostsKnown[index]
+          ? CostingStatus.CALCULATED
+          : CostingStatus.UNKNOWN,
+      };
+    });
     const lotUpdates = lots.flatMap((lot) => {
       const remainingQuantity = remainingByLotId.get(lot.id)!;
       return remainingQuantity.equals(lot.remainingQuantity)
@@ -1756,6 +1984,9 @@ export class OrderRepository {
           select: {
             stockManagement: true,
             inventoryPolicy: true,
+            costingMethod: true,
+            manualCost: true,
+            name: true,
             productIngredients: {
               select: { inventoryItemId: true, quantity: true },
             },
@@ -1776,6 +2007,9 @@ export class OrderRepository {
       organizationId,
       items.map((item) => ({
         quantity: item.quantity,
+        productName: item.product.name,
+        costingMethod: item.product.costingMethod,
+        manualCost: item.product.manualCost,
         productTrackInventory:
           item.product.stockManagement === ProductStockManagement.INVENTORY,
         productInventoryPolicy: item.product.inventoryPolicy,

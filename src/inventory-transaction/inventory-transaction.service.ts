@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../prisma/generated/prisma/client.js';
-import { GetByPagesDto } from './dto/get-by-pages.dto.js';
+import { GetInventoryTransactionByPagesDto } from './dto/get-inventory-transaction-by-pages.dto.js';
 import { InventoryTransactionRepository } from './inventory-transaction.repository.js';
 import { responseInclude } from './constants/response-include.constants.js';
 import { UserRequestHeader } from '../common/types/user-request-header.types.js';
@@ -11,7 +11,10 @@ export class InventoryTransactionService {
     private readonly inventoryTransactionRepository: InventoryTransactionRepository,
   ) {}
 
-  async findByPages(dto: GetByPagesDto, userHeader: UserRequestHeader) {
+  async findByPages(
+    dto: GetInventoryTransactionByPagesDto,
+    userHeader: UserRequestHeader,
+  ) {
     const organizationId = this.requireOrganizationId(userHeader);
     const { items, total } =
       await this.inventoryTransactionRepository.findByPages({

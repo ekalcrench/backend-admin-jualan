@@ -3,7 +3,6 @@ import { Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
-  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -15,6 +14,7 @@ import {
 } from 'class-validator';
 import {
   InventoryPolicy,
+  ProductCostingMethod,
   ProductStockManagement,
 } from '../../../prisma/generated/prisma/enums.js';
 import { CreateProductIngredientDto } from './create-product-ingredient.dto.js';
@@ -32,12 +32,22 @@ export class CreateProductDto {
   sellingPrice!: number;
 
   @ApiPropertyOptional({
-    default: true,
-    description: 'Inactive products cannot be added to new orders',
+    enum: ProductCostingMethod,
+    default: ProductCostingMethod.AUTOMATIC,
   })
   @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
+  @IsEnum(ProductCostingMethod)
+  costingMethod?: ProductCostingMethod;
+
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: 9999999999999.99,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  manualCost?: number;
 
   @ApiPropertyOptional({
     enum: ProductStockManagement,

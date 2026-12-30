@@ -6,11 +6,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../prisma/generated/prisma/client.js';
-import { ProductStockManagement } from '../../prisma/generated/prisma/enums.js';
+import {
+  ProductCostingMethod,
+  ProductStockManagement,
+} from '../../prisma/generated/prisma/enums.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { GetByPagesDto } from './dto/get-by-pages.dto.js';
 import { GetProductOptionsDto } from './dto/get-product-options.dto.js';
 import { UpdateProductIngredientDto } from './dto/update-product-ingredient.dto.js';
+import { UpdateProductActiveStatusDto } from './dto/update-product-active-status.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { ProductRepository } from './product.repository.js';
 import { ProductIngredientChange } from './types/product-ingredient-change.type.js';
@@ -133,6 +137,8 @@ export class ProductService {
     const stockManagement =
       dto.stockManagement ?? ProductStockManagement.UNTRACKED;
     this.validateStockSettings(stockManagement, dto.stock);
+    const costingMethod = dto.costingMethod ?? ProductCostingMethod.AUTOMATIC;
+    this.validateCostSettings(costingMethod, dto.manualCost);
     await this.ensureInventoryItemsBelongToOrganization(
       dto.productIngredients ?? [],
       organizationId,
@@ -144,7 +150,9 @@ export class ProductService {
         {
           name: dto.name,
           sellingPrice: dto.sellingPrice,
-          isActive: dto.isActive ?? true,
+          costingMethod,
+          manualCost: dto.manualCost ?? null,
+          isActive: true,
           stockManagement,
           stock: dto.stock ?? null,
           inventoryPolicy: dto.inventoryPolicy,
@@ -171,6 +179,12 @@ export class ProductService {
   ) {
     const organizationId = this.requireOrganizationId(userHeader);
     const existingProduct = await this.ensureExists(id, organizationId);
+    const costingMethod = dto.costingMethod ?? existingProduct.costingMethod;
+    const manualCost =
+      dto.manualCost !== undefined
+        ? dto.manualCost
+        : (existingProduct.manualCost?.toNumber() ?? null);
+    this.validateCostSettings(costingMethod, manualCost);
     const stockManagement =
       dto.stockManagement ?? existingProduct.stockManagement;
     this.validateStockSettings(
@@ -223,7 +237,10 @@ export class ProductService {
       ...(dto.sellingPrice !== undefined && {
         sellingPrice: dto.sellingPrice,
       }),
-      ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+      ...(dto.costingMethod !== undefined && {
+        costingMethod: dto.costingMethod,
+      }),
+      ...(dto.manualCost !== undefined && { manualCost: dto.manualCost }),
       ...(dto.stockManagement !== undefined && {
         stockManagement: dto.stockManagement,
       }),
@@ -263,6 +280,21 @@ export class ProductService {
       this.throwIfDuplicateName(error);
       throw error;
     }
+  }
+
+  async updateActiveStatus(
+    id: string,
+    dto: UpdateProductActiveStatusDto,
+    userHeader: UserRequestHeader,
+  ) {
+    const organizationId = this.requireOrganizationId(userHeader);
+    await this.ensureExists(id, organizationId);
+
+    const product = await this.productRepository.updateActiveStatus(
+      id,
+      dto.isActive,
+    );
+    return { isActive: product.isActive };
   }
 
   async delete(id: string, userHeader: UserRequestHeader) {
@@ -315,6 +347,20 @@ export class ProductService {
     if (stockWasProvided && stockManagement !== ProductStockManagement.MANUAL) {
       throw new BadRequestException(
         'stock can only be set when stockManagement is MANUAL',
+      );
+    }
+  }
+
+  private validateCostSettings(
+    costingMethod: ProductCostingMethod,
+    manualCost: number | null | undefined,
+  ) {
+    if (
+      costingMethod === ProductCostingMethod.MANUAL &&
+      (manualCost === null || manualCost === undefined)
+    ) {
+      throw new BadRequestException(
+        'A non-negative manual cost is required for MANUAL costing',
       );
     }
   }
@@ -384,7 +430,6 @@ export class ProductService {
       id: product.id,
       name: product.name,
       sellingPrice: product.sellingPrice.toNumber(),
-      isActive: product.isActive,
       stockManagement: product.stockManagement,
       inventoryPolicy: product.inventoryPolicy,
       stock: this.calculateProductStock(
@@ -405,6 +450,8 @@ export class ProductService {
       organizationId: product.organizationId,
       name: product.name,
       sellingPrice: product.sellingPrice.toNumber(),
+      costingMethod: product.costingMethod,
+      manualCost: product.manualCost?.toNumber() ?? null,
       isActive: product.isActive,
       stockManagement: product.stockManagement,
       inventoryPolicy: product.inventoryPolicy,

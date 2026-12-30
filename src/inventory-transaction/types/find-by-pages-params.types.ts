@@ -1,5 +1,5 @@
-import { GetByPagesDto } from '../dto/get-by-pages.dto.js';
+import { GetInventoryTransactionByPagesDto } from '../dto/get-inventory-transaction-by-pages.dto.js';
 
-export type FindByPagesParams = GetByPagesDto & {
+export type FindByPagesParams = GetInventoryTransactionByPagesDto & {
   organizationId: string;
 };

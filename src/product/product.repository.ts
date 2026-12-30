@@ -44,7 +44,6 @@ export class ProductRepository {
         id: true,
         name: true,
         sellingPrice: true,
-        isActive: true,
         stockManagement: true,
         stock: true,
         inventoryPolicy: true,
@@ -98,6 +97,8 @@ export class ProductRepository {
       Prisma.ProductCreateInput,
       | 'name'
       | 'sellingPrice'
+      | 'costingMethod'
+      | 'manualCost'
       | 'isActive'
       | 'stockManagement'
       | 'stock'
@@ -201,6 +202,14 @@ export class ProductRepository {
         where: { id },
         include: productInclude,
       });
+    });
+  }
+
+  updateActiveStatus(id: string, isActive: boolean) {
+    return this.prisma.product.update({
+      where: { id },
+      data: { isActive },
+      include: productInclude,
     });
   }
 

@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -25,6 +27,7 @@ import { GetByPagesDto } from './dto/get-by-pages.dto.js';
 import { ProductGetByPagesResponseDto } from './dto/get-by-pages-response.dto.js';
 import { ProductResponseDto } from './dto/product-response.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
+import { UpdateProductActiveStatusDto } from './dto/update-product-active-status.dto.js';
 import { ProductService } from './product.service.js';
 import { ProductOptionsResponseDto } from './dto/product-options-response.dto.js';
 import { ProductOverviewResponseDto } from './dto/product-overview-response.dto.js';
@@ -117,6 +120,27 @@ export class ProductController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.productService.update(id, dto, request.user);
+  }
+
+  @Post(':id/activate')
+  @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
+  @ApiOperation({ summary: 'Activate or deactivate a product' })
+  @ApiParam({ name: 'id', description: 'Product UUID' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: { isActive: { type: 'boolean', example: true } },
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid request payload' })
+  @ApiNotFoundResponse({ description: 'Product not found' })
+  @HttpCode(HttpStatus.OK)
+  updateActiveStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateProductActiveStatusDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.productService.updateActiveStatus(id, dto, request.user);
   }
 
   @Delete(':id')

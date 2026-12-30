@@ -10,7 +10,7 @@ import {
   Prisma,
 } from '../../prisma/generated/prisma/client.js';
 import { CreatePreparationDto } from './dto/create-preparation.dto.js';
-import { GetByPagesDto } from './dto/get-by-pages.dto.js';
+import { GetPreparationByPagesDto } from './dto/get-preparation-by-pages.dto.js';
 import { UpdatePreparationDto } from './dto/update-preparation.dto.js';
 import { PreparationRepository } from './preparation.repository.js';
 import { InventoryItemService } from '../inventory-item/inventory-item.service.js';
@@ -23,7 +23,10 @@ export class PreparationService {
     private readonly inventoryItemService: InventoryItemService,
   ) {}
 
-  async findByPages(dto: GetByPagesDto, userHeader: UserRequestHeader) {
+  async findByPages(
+    dto: GetPreparationByPagesDto,
+    userHeader: UserRequestHeader,
+  ) {
     const organizationId = this.requireOrganizationId(userHeader);
     const { items, total } = await this.preparationRepository.findByPages({
       ...dto,
@@ -75,10 +78,6 @@ export class PreparationService {
       },
       dto.preparationItems,
     );
-    if (preparation === 'insufficient-stock') {
-      throw new ConflictException('Stock bahan tidak mencukupi');
-    }
-
     return this.toResponse(preparation);
   }
 
@@ -165,7 +164,9 @@ export class PreparationService {
       throw new ConflictException('Only draft preparations can be completed');
     }
     if (preparation === 'insufficient-stock') {
-      throw new ConflictException('Stock bahan tidak mencukupi');
+      throw new ConflictException(
+        'Ada stok yang tidak cukup, cek kembali form Anda',
+      );
     }
     if (preparation === 'related-record-not-found') {
       throw new NotFoundException(

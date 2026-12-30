@@ -6,6 +6,9 @@ model Product {
   sellingPrice Decimal @map("selling_price") @db.Decimal(15, 2)
   isActive     Boolean @default(true) @map("is_active")
 
+  costingMethod ProductCostingMethod @default(AUTOMATIC) @map("costing_method")
+  manualCost    Decimal?             @map("manual_cost") @db.Decimal(15, 2)
+
   stockManagement ProductStockManagement @default(UNTRACKED) @map("stock_management")
   stock           Int?
   inventoryPolicy InventoryPolicy        @default(STRICT) @map("inventory_policy")

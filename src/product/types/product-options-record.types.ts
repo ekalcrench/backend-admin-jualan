@@ -8,7 +8,6 @@ export type ProductOptionsRecord = {
   id: string;
   name: string;
   sellingPrice: Decimal;
-  isActive: boolean;
   stockManagement: ProductStockManagement;
   stock: number | null;
   inventoryPolicy: InventoryPolicy;

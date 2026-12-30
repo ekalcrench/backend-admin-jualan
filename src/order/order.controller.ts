@@ -21,12 +21,18 @@ import {
 } from '@nestjs/swagger';
 import { OrganizationRoles } from '../auth/decorators/organization-roles.decorator.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
-import { GetByPagesDto } from './dto/get-by-pages.dto.js';
-import { OrderGetByPagesResponseDto } from './dto/get-by-pages-response.dto.js';
+import { GetOrderByPagesDto } from './dto/get-order-by-pages.dto.js';
+import { GetOrderByPagesResponseDto } from './dto/get-order-by-pages-response.dto.js';
 import { OrderResponseDto } from './dto/order-response.dto.js';
-import { GetOrderOverviewDto } from './dto/get-overview.dto.js';
+import { GetOrderOverviewDto } from './dto/get-order-overview.dto.js';
 import { OrderOverviewResponseDto } from './dto/order-overview-response.dto.js';
 import { OrderOverviewItemsResponseDto } from './dto/order-overview-items-response.dto.js';
+import { GetSalesTrendDto } from './dto/get-sales-trend.dto.js';
+import { SalesTrendResponseDto } from './dto/sales-trend-response.dto.js';
+import { GetTopProductsDto } from './dto/get-top-products.dto.js';
+import { TopProductItemResponseDto } from './dto/top-products-response.dto.js';
+import { GetRecentOrdersDto } from './dto/get-recent-orders.dto.js';
+import { RecentOrderItemResponseDto } from './dto/recent-orders-response.dto.js';
 import { UpdateOrderDto } from './dto/update-order.dto.js';
 import { OrderService } from './order.service.js';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request.types.js';
@@ -40,10 +46,10 @@ export class OrderController {
   @Get()
   @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
   @ApiOperation({ summary: 'Retrieve orders by pages' })
-  @ApiOkResponse({ type: OrderGetByPagesResponseDto })
+  @ApiOkResponse({ type: GetOrderByPagesResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid date range' })
   findByPages(
-    @Query() query: GetByPagesDto,
+    @Query() query: GetOrderByPagesDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orderService.findByPages(query, request.user);
@@ -71,6 +77,43 @@ export class OrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orderService.getOverviewItems(query, request.user);
+  }
+
+  @Get('sales-trend')
+  @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Retrieve sales revenue and gross profit trend over time',
+  })
+  @ApiOkResponse({ type: SalesTrendResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid date range' })
+  getSalesTrend(
+    @Query() query: GetSalesTrendDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orderService.getSalesTrend(query, request.user);
+  }
+
+  @Get('top-products')
+  @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
+  @ApiOperation({ summary: 'Retrieve top selling products in a period' })
+  @ApiOkResponse({ type: [TopProductItemResponseDto] })
+  @ApiBadRequestResponse({ description: 'Invalid date range' })
+  getTopProducts(
+    @Query() query: GetTopProductsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orderService.getTopProducts(query, request.user);
+  }
+
+  @Get('recent')
+  @OrganizationRoles(OrganizationUserRole.OWNER, OrganizationUserRole.ADMIN)
+  @ApiOperation({ summary: 'Retrieve recent orders for the dashboard' })
+  @ApiOkResponse({ type: [RecentOrderItemResponseDto] })
+  getRecentOrders(
+    @Query() query: GetRecentOrdersDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orderService.getRecentOrders(query, request.user);
   }
 
   @Get(':id')
