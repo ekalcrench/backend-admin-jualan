@@ -10,21 +10,50 @@ export class InventoryTransactionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findByPages(data: FindByPagesParams) {
-    const { page, size, sortBy, search, organizationId } = data;
+    const {
+      page,
+      size,
+      sortBy,
+      search,
+      inventoryItemId,
+      organizationId,
+      type,
+      startDate,
+      endDate,
+    } = data;
     const skip = (page - 1) * size;
     const where: Prisma.InventoryTransactionWhereInput = {
       organizationId,
-      ...(search && {
-        inventoryItem: {
-          is: {
-            name: {
-              contains: search,
-              mode: 'insensitive',
+      ...(type && { type }),
+      ...(inventoryItemId || search
+        ? {
+            inventoryItem: {
+              is: {
+                ...(inventoryItemId && { id: inventoryItemId }),
+                ...(search && {
+                  name: {
+                    contains: search,
+                    mode: 'insensitive',
+                  },
+                }),
+              },
             },
-          },
-        },
-      }),
+          }
+        : {}),
     };
+
+    if (startDate || endDate) {
+      const createdAt: { gte?: Date; lt?: Date } = {};
+      if (startDate) {
+        createdAt.gte = startDate;
+      }
+      if (endDate) {
+        const endDateExclusive = new Date(endDate);
+        endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+        createdAt.lt = endDateExclusive;
+      }
+      where.createdAt = createdAt;
+    }
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.inventoryTransaction.findMany({

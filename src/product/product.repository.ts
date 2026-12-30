@@ -34,15 +34,19 @@ export class ProductRepository {
     return { items, total };
   }
 
-  findOptions(organizationId: string) {
+  findOptions(organizationId: string, activeOnly = false) {
     return this.prisma.product.findMany({
       where: {
         organizationId,
+        ...(activeOnly && { isActive: true }),
       },
       select: {
         id: true,
         name: true,
         sellingPrice: true,
+        stockManagement: true,
+        stock: true,
+        inventoryPolicy: true,
         productIngredients: {
           select: {
             inventoryItemId: true,
@@ -89,7 +93,17 @@ export class ProductRepository {
 
   create(
     organizationId: string,
-    data: Pick<Prisma.ProductCreateInput, 'name' | 'sellingPrice'>,
+    data: Pick<
+      Prisma.ProductCreateInput,
+      | 'name'
+      | 'sellingPrice'
+      | 'costingMethod'
+      | 'manualCost'
+      | 'isActive'
+      | 'stockManagement'
+      | 'stock'
+      | 'inventoryPolicy'
+    >,
     productIngredients: Array<{ inventoryItemId: string; quantity: number }>,
   ) {
     return this.prisma.product.create({
@@ -188,6 +202,14 @@ export class ProductRepository {
         where: { id },
         include: productInclude,
       });
+    });
+  }
+
+  updateActiveStatus(id: string, isActive: boolean) {
+    return this.prisma.product.update({
+      where: { id },
+      data: { isActive },
+      include: productInclude,
     });
   }
 

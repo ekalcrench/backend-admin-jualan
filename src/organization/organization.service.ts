@@ -1,12 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { OrganizationRepository } from './organization.repository.js';
 import { CreateOrganizationDto } from './dto/create-organization.dto.js';
 import { UpdateOrganizationDto } from './dto/update-organization.dto.js';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'fs';
-import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { FileUpload } from '../common/types/file-upload.types.js';
 import { GetByPagesDto } from './dto/get-by-pages.dto.js';
+import { MAX_LOGO_BASE64_SIZE } from '../common/constants/organization.constants.js';
 
 @Injectable()
 export class OrganizationService {
@@ -18,7 +21,7 @@ export class OrganizationService {
     const { items, total } = await this.organizationRepository.findByPages(dto);
 
     return {
-      items,
+      items: items.map((organization) => this.toResponse(organization)),
       pagination: {
         page: dto.page,
         size: dto.size,
@@ -35,85 +38,63 @@ export class OrganizationService {
       throw new NotFoundException('Organization not found');
     }
 
-    return org;
+    return this.toResponse(org);
   }
 
-  async create(dto: CreateOrganizationDto, file: FileUpload) {
+  async create(dto: CreateOrganizationDto) {
     const organizationId = randomUUID();
-    const uploadDirectory = join(
-      process.cwd(),
-      'uploads',
-      'organizations',
-      organizationId,
-    );
-    const fileName = file.originalname;
-    const filePath = join(uploadDirectory, fileName);
-    const logoUrl = `/uploads/organizations/${organizationId}/${fileName}`;
+    const logoBase64 = this.validateLogoBase64(dto.logoBase64);
 
-    mkdirSync(uploadDirectory, { recursive: true });
-    writeFileSync(filePath, file.buffer);
+    if (!logoBase64) {
+      throw new BadRequestException('logoBase64 is required.');
+    }
+
+    const { socialMedias, ...organizationData } = dto;
 
     try {
-      return await this.organizationRepository.create({
-        ...dto,
+      const organization = await this.organizationRepository.create({
+        ...organizationData,
         id: organizationId,
-        logoUrl,
+        logoBase64,
+        ...(socialMedias !== undefined && {
+          socialMedias: {
+            create: socialMedias,
+          },
+        }),
       });
-    } catch (error) {
-      if (existsSync(filePath)) {
-        unlinkSync(filePath);
-      }
 
+      return this.toResponse(organization);
+    } catch (error) {
+      this.throwIfDuplicateUsername(error);
       throw error;
     }
   }
 
-  async update(id: string, dto: UpdateOrganizationDto, file?: FileUpload) {
+  async update(id: string, dto: UpdateOrganizationDto) {
     const existing = await this.organizationRepository.findById(id);
 
     if (!existing) {
       throw new NotFoundException('Organization not found');
     }
 
-    let filePath: string | undefined;
-    let logoUrl: string | undefined;
-
-    if (file) {
-      const uploadDirectory = join(
-        process.cwd(),
-        'uploads',
-        'organizations',
-        id,
-      );
-      const fileName = file.originalname;
-      filePath = join(uploadDirectory, fileName);
-      logoUrl = `/uploads/organizations/${id}/${fileName}`;
-
-      mkdirSync(uploadDirectory, { recursive: true });
-      writeFileSync(filePath, file.buffer);
-    }
+    const logoBase64 = this.validateLogoBase64(dto.logoBase64);
+    const { socialMedias, ...organizationData } = dto;
 
     try {
-      const org = await this.organizationRepository.update(id, {
-        ...dto,
-        ...(logoUrl && { logoUrl }),
+      const organization = await this.organizationRepository.update(id, {
+        ...organizationData,
+        ...(logoBase64 !== undefined && { logoBase64 }),
+        ...(socialMedias !== undefined && {
+          socialMedias: {
+            deleteMany: {},
+            create: socialMedias,
+          },
+        }),
       });
 
-      // DB berhasil → hapus logo lama
-      if (file && existing.logoUrl) {
-        const oldFilePath = join(process.cwd(), existing.logoUrl);
-
-        if (existsSync(oldFilePath)) {
-          unlinkSync(oldFilePath);
-        }
-      }
-
-      return org;
+      return this.toResponse(organization);
     } catch (error) {
-      if (filePath && existsSync(filePath)) {
-        unlinkSync(filePath);
-      }
-
+      this.throwIfDuplicateUsername(error);
       throw error;
     }
   }
@@ -128,5 +109,51 @@ export class OrganizationService {
     await this.organizationRepository.delete(id);
 
     return true;
+  }
+
+  private validateLogoBase64(logoBase64: string | undefined) {
+    if (
+      logoBase64 !== undefined &&
+      Buffer.byteLength(logoBase64, 'utf8') > MAX_LOGO_BASE64_SIZE
+    ) {
+      throw new BadRequestException(
+        'Base64-encoded logo must not exceed 2 MiB.',
+      );
+    }
+
+    return logoBase64;
+  }
+
+  private throwIfDuplicateUsername(error: unknown): void {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictException(
+        'Organization username, social media username, or platform already exists.',
+      );
+    }
+  }
+
+  private toResponse(
+    organization: NonNullable<
+      Awaited<ReturnType<OrganizationRepository['findById']>>
+    >,
+  ) {
+    const { socialMedias, ...organizationData } = organization;
+
+    return {
+      ...organizationData,
+      socialMedias: socialMedias.map(
+        ({ id, platform, username, sortOrder }) => ({
+          id,
+          platform,
+          username,
+          sortOrder,
+        }),
+      ),
+    };
   }
 }

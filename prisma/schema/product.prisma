@@ -4,15 +4,25 @@ model Product {
 
   name         String
   sellingPrice Decimal @map("selling_price") @db.Decimal(15, 2)
+  isActive     Boolean @default(true) @map("is_active")
+
+  costingMethod ProductCostingMethod @default(AUTOMATIC) @map("costing_method")
+  manualCost    Decimal?             @map("manual_cost") @db.Decimal(15, 2)
+
+  stockManagement ProductStockManagement @default(UNTRACKED) @map("stock_management")
+  stock           Int?
+  inventoryPolicy InventoryPolicy        @default(STRICT) @map("inventory_policy")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relationships
-  organization       Organization        @relation(fields: [organizationId], references: [id])
-  productIngredients ProductIngredient[]
-  orderItems         OrderItem[]
+  organization          Organization                  @relation(fields: [organizationId], references: [id])
+  productIngredients    ProductIngredient[]
+  orderItems            OrderItem[]
+  modifierGroupMappings ProductModifierGroupMapping[]
 
   @@unique([organizationId, name])
+  @@index([organizationId, isActive])
   @@map("products")
 }

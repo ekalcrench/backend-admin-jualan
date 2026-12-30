@@ -1,6 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { BaseResponseDto } from '../../common/dto/base-response.dto.js';
-import { InventoryUnit } from '../../../prisma/generated/prisma/enums.js';
+import {
+  InventoryPolicy,
+  InventoryUnit,
+  ProductCostingMethod,
+  ProductStockManagement,
+} from '../../../prisma/generated/prisma/enums.js';
 
 export class ProductIngredientResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -46,11 +51,36 @@ export class ProductResponseDto extends BaseResponseDto {
   sellingPrice!: number;
 
   @ApiProperty({
-    example: 7,
-    minimum: 0,
-    description: 'Maximum whole products that can be made with current stock',
+    enum: ProductCostingMethod,
+    example: ProductCostingMethod.AUTOMATIC,
   })
-  stock!: number;
+  costingMethod!: ProductCostingMethod;
+
+  @ApiProperty({ example: 2500, minimum: 0, nullable: true })
+  manualCost!: number | null;
+
+  @ApiProperty({
+    example: true,
+    description: 'Inactive products cannot be added to new orders',
+  })
+  isActive!: boolean;
+
+  @ApiProperty({
+    enum: ProductStockManagement,
+    example: ProductStockManagement.UNTRACKED,
+  })
+  stockManagement!: ProductStockManagement;
+
+  @ApiProperty({ enum: InventoryPolicy, example: InventoryPolicy.STRICT })
+  inventoryPolicy!: InventoryPolicy;
+
+  @ApiProperty({
+    example: 7,
+    nullable: true,
+    description:
+      'Manual stock, inventory-derived stock, or null when stock is untracked',
+  })
+  stock!: number | null;
 
   @ApiProperty({ type: [ProductIngredientResponseDto] })
   productIngredients!: ProductIngredientResponseDto[];

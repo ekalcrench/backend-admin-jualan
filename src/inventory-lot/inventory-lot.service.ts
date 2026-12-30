@@ -1,8 +1,13 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { GetInventoryLotsByPagesDto } from './dto/get-inventory-lots-by-pages.dto.js';
+import { UpdateInventoryLotDto } from './dto/update-inventory-lot.dto.js';
 import { InventoryLotRepository } from './inventory-lot.repository.js';
 import { Prisma } from '../../prisma/generated/prisma/client.js';
-import { OrganizationContext } from '../common/types/organization-context.types.js';
+import { UserRequestHeader } from '../common/types/user-request-header.types.js';
 
 @Injectable()
 export class InventoryLotService {
@@ -12,9 +17,9 @@ export class InventoryLotService {
 
   async findByPages(
     dto: GetInventoryLotsByPagesDto,
-    context: OrganizationContext,
+    userHeader: UserRequestHeader,
   ) {
-    const organizationId = this.requireOrganizationId(context);
+    const organizationId = this.requireOrganizationId(userHeader);
     const { items, total } = await this.inventoryLotRepository.findByPages(
       dto,
       organizationId,
@@ -31,12 +36,40 @@ export class InventoryLotService {
     };
   }
 
-  private requireOrganizationId(context: OrganizationContext) {
-    if (!context.organizationId) {
-      throw new ForbiddenException('Organization context is required');
+  async update(
+    id: string,
+    dto: UpdateInventoryLotDto,
+    userHeader: UserRequestHeader,
+  ) {
+    const lot = await this.inventoryLotRepository.update(
+      id,
+      this.requireOrganizationId(userHeader),
+      {
+        ...(dto.remainingQuantity !== undefined && {
+          remainingQuantity: new Prisma.Decimal(dto.remainingQuantity),
+        }),
+        ...(dto.receivedAt !== undefined && {
+          receivedAt: new Date(dto.receivedAt),
+        }),
+        ...(dto.expiredAt !== undefined && {
+          expiredAt: dto.expiredAt === null ? null : new Date(dto.expiredAt),
+        }),
+      },
+    );
+
+    if (!lot) {
+      throw new NotFoundException('Inventory lot not found');
     }
 
-    return context.organizationId;
+    return this.toResponse(lot);
+  }
+
+  private requireOrganizationId(userHeader: UserRequestHeader) {
+    if (!userHeader.organizationId) {
+      throw new ForbiddenException('Organization userHeader is required');
+    }
+
+    return userHeader.organizationId;
   }
 
   private toResponse(

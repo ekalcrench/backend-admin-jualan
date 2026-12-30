@@ -6,11 +6,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { OrganizationRoles } from '../auth/decorators/organization-roles.decorator.js';
-import { OrganizationUserRole } from '../common/enums/organization-user-role.enum.js';
 import type { AuthenticatedRequest } from '../common/types/authenticated-request.types.js';
-import { GetByPagesDto } from './dto/get-by-pages.dto.js';
-import { InventoryTransactionGetByPagesResponseDto } from './dto/get-by-pages-response.dto.js';
+import { GetInventoryTransactionByPagesDto } from './dto/get-inventory-transaction-by-pages.dto.js';
+import { GetInventoryTransactionByPagesResponseDto } from './dto/get-inventory-transaction-by-pages-response.dto.js';
 import { InventoryTransactionService } from './inventory-transaction.service.js';
+import { OrganizationUserRole } from '../../prisma/generated/prisma/enums.js';
 
 @ApiTags('inventory-transactions')
 @Controller('inventory-transactions')
@@ -26,10 +26,10 @@ export class InventoryTransactionController {
     OrganizationUserRole.MEMBER,
   )
   @ApiOperation({ summary: 'Retrieve inventory transactions by pages' })
-  @ApiOkResponse({ type: InventoryTransactionGetByPagesResponseDto })
+  @ApiOkResponse({ type: GetInventoryTransactionByPagesResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid request payload' })
   findByPages(
-    @Query() query: GetByPagesDto,
+    @Query() query: GetInventoryTransactionByPagesDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.inventoryTransactionService.findByPages(query, request.user);
